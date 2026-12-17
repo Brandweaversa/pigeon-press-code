@@ -29,7 +29,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     short_name: name,
     description: "Discover, favourite and read magazines from independent publishers.",
     start_url: "/",
-    display: "standalone",
+    display: "browser",
     orientation: "portrait-primary",
     background_color: get("splash_bg_color", "#274540"),
     theme_color: get("primary_color", "#274540"),
