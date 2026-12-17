@@ -26,6 +26,7 @@ model User {
 
   publisher     Publisher?
   favourites    Favourite[]
+  ratings       MagazineRating[]
   notifications Notification[]
 }
 
@@ -68,6 +69,7 @@ model Magazine {
 
   editions   Edition[]
   favourites Favourite[]
+  ratings    MagazineRating[]
 }
 
 model Edition {
@@ -103,6 +105,23 @@ model Favourite {
   createdAt  DateTime @default(now())
 
   @@unique([userId, magazineId])
+}
+
+/** Reader rating of a magazine, 1–5 stars. One rating per user per magazine
+ *  (re-rating replaces the previous value). The magazine's overall rating is
+ *  the aggregate over these rows. */
+model MagazineRating {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  magazineId String
+  magazine   Magazine @relation(fields: [magazineId], references: [id], onDelete: Cascade)
+  rating     Int      // 1..5
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, magazineId])
+  @@index([magazineId, rating])
 }
 
 model Notification {

@@ -13,6 +13,7 @@ import {
   PublisherCard,
   EmptyState,
 } from "@/components/shared";
+import { RatingsCard } from "@/components/ratings-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -146,6 +147,9 @@ export function MagazineView({ id }: { id: string }) {
           </div>
         )}
       </section>
+
+      {/* overall reader ratings for the magazine */}
+      <RatingsCard magazineId={mag.id} />
 
       {/* publisher info + contact */}
       <PublisherCard publisher={mag.publisher} />
