@@ -3,7 +3,8 @@
 import { motion } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Mail } from "lucide-react";
+import { Mail, Globe, Instagram, Twitter, Facebook, Youtube, Linkedin } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export const imgSrc = (id?: string | null, fallback = "/icons/logo-mark.png") =>
   id ? `/api/images/${id}` : fallback;
@@ -182,7 +183,47 @@ export type PublisherInfo = {
   logoImageId?: string | null;
   contactEmail?: string | null;
   about?: string | null;
+  website?: string | null;
+  instagram?: string | null;
+  twitter?: string | null;
+  facebook?: string | null;
+  youtube?: string | null;
+  linkedin?: string | null;
 };
+
+/** The publisher's web presence, in display order. */
+const SOCIAL_LINKS: { key: keyof PublisherInfo; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { key: "website", label: "Website", icon: Globe },
+  { key: "instagram", label: "Instagram", icon: Instagram },
+  { key: "twitter", label: "X (Twitter)", icon: Twitter },
+  { key: "facebook", label: "Facebook", icon: Facebook },
+  { key: "youtube", label: "YouTube", icon: Youtube },
+  { key: "linkedin", label: "LinkedIn", icon: Linkedin },
+];
+
+/** Row of social profile icon links for a publisher. Renders nothing when
+ *  the publisher has not added any handles. */
+export function PublisherSocials({ publisher, className }: { publisher: PublisherInfo; className?: string }) {
+  const links = SOCIAL_LINKS.filter((l) => publisher[l.key]);
+  if (!links.length) return null;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2", className)}>
+      {links.map((l) => (
+        <a
+          key={l.key}
+          href={publisher[l.key] as string}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${publisher.companyName} on ${l.label}`}
+          title={`${l.label}: ${publisher[l.key]}`}
+          className="grid h-8 w-8 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15 transition-colors hover:bg-primary hover:text-white"
+        >
+          <l.icon className="h-4 w-4" />
+        </a>
+      ))}
+    </div>
+  );
+}
 
 /** Publisher identity + contact details block. */
 export function PublisherCard({ publisher, title = "Published by" }: { publisher: PublisherInfo; title?: string }) {
@@ -208,6 +249,7 @@ export function PublisherCard({ publisher, title = "Published by" }: { publisher
               <Mail className="h-3.5 w-3.5" /> {publisher.contactEmail}
             </a>
           ) : null}
+          <PublisherSocials publisher={publisher} className="mt-3" />
         </div>
       </div>
     </div>

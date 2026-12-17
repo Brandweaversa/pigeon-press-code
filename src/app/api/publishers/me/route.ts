@@ -1,6 +1,20 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { SOCIAL_FIELDS, normalizeSocial, type SocialField } from "@/lib/social";
+
+/** Parse the optional website/social fields from a request body into
+ *  prisma-ready values; returns an error response on invalid input. */
+function socialsFromBody(body: Record<string, unknown>): { values?: Partial<Record<SocialField, string | null>>; error?: string } {
+  const values: Partial<Record<SocialField, string | null>> = {};
+  for (const field of SOCIAL_FIELDS) {
+    if (body[field] === undefined) continue;
+    const r = normalizeSocial(field, String(body[field] ?? ""));
+    if (!r.ok) return { error: r.error };
+    values[field] = r.value;
+  }
+  return { values };
+}
 
 /** A publisher profile is complete once every field the platform needs for
  *  review is filled in: company name, contact email, about and logo.
@@ -52,6 +66,12 @@ export async function GET() {
           status: pub.status,
           rejectionReason: pub.rejectionReason,
           createdAt: pub.createdAt,
+          website: pub.website,
+          instagram: pub.instagram,
+          twitter: pub.twitter,
+          facebook: pub.facebook,
+          youtube: pub.youtube,
+          linkedin: pub.linkedin,
           magazines: pub.magazines.map((m) => ({
             id: m.id,
             name: m.name,
@@ -80,6 +100,9 @@ export async function POST(req: NextRequest) {
   const companyName = String(body.companyName || "").trim();
   if (companyName.length < 2) return bad("Please enter the company or publication name.");
 
+  const socials = socialsFromBody(body as Record<string, unknown>);
+  if (socials.error) return bad(socials.error);
+
   const created = await db.publisher.create({
     data: {
       userId: user!.id,
@@ -87,6 +110,7 @@ export async function POST(req: NextRequest) {
       contactEmail: String(body.contactEmail || user!.email || "").toLowerCase().trim(),
       about: body.about ? String(body.about).trim() || null : null,
       logoImageId: body.logoImageId ? String(body.logoImageId) : null,
+      ...(socials.values ?? {}),
       status: "PENDING",
     },
   });
@@ -112,6 +136,10 @@ export async function PATCH(req: NextRequest) {
   if (body.contactEmail !== undefined) data.contactEmail = String(body.contactEmail).toLowerCase().trim();
   if (body.about !== undefined) data.about = String(body.about).trim() || null;
   if (body.logoImageId !== undefined) data.logoImageId = body.logoImageId ? String(body.logoImageId) : null;
+
+  const socials = socialsFromBody(body);
+  if (socials.error) return bad(socials.error);
+  Object.assign(data, socials.values ?? {});
 
   const wasComplete = isProfileComplete(pub);
   const updated = await db.publisher.update({ where: { id: pub.id }, data });

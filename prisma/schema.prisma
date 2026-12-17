@@ -39,6 +39,14 @@ model Publisher {
   logoImageId     String?
   status          String     @default("PENDING") // PENDING | APPROVED | REJECTED
   rejectionReason String?    @db.Text
+  // Public web presence, managed by the publisher, shown as icon links on
+  // the magazine and edition pages. Stored as canonical profile URLs.
+  website         String?
+  instagram       String?
+  twitter         String?
+  facebook        String?
+  youtube         String?
+  linkedin        String?
   createdAt       DateTime   @default(now())
 
   magazines Magazine[]

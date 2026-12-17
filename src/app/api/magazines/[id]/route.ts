@@ -46,6 +46,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       logoImageId: mag.publisher.logoImageId,
       contactEmail: mag.publisher.contactEmail,
       about: mag.publisher.about,
+      website: mag.publisher.website,
+      instagram: mag.publisher.instagram,
+      twitter: mag.publisher.twitter,
+      facebook: mag.publisher.facebook,
+      youtube: mag.publisher.youtube,
+      linkedin: mag.publisher.linkedin,
     },
     editions: editions.map((e) => ({
       id: e.id,

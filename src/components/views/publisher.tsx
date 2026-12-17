@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   Building2, Plus, Trash2, BookOpen, Layers, LogIn, Pencil, GripVertical, ImagePlus, Globe,
+  Instagram, Twitter, Facebook, Youtube, Linkedin,
 } from "lucide-react";
 import {
   DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent,
@@ -36,6 +37,8 @@ type MyMag = {
 type Me = {
   id: string; companyName: string; contactEmail: string; about?: string | null; logoImageId?: string | null;
   status: string; rejectionReason?: string | null;
+  website?: string | null; instagram?: string | null; twitter?: string | null;
+  facebook?: string | null; youtube?: string | null; linkedin?: string | null;
   magazines: MyMag[];
 };
 
@@ -326,8 +329,24 @@ function CompanyDialog({ me, onClose, onSaved }: { me: Me; onClose: () => void; 
   const [contactEmail, setContactEmail] = useState(me.contactEmail);
   const [about, setAbout] = useState(me.about || "");
   const [logoId, setLogoId] = useState(me.logoImageId || "");
+  const [socials, setSocials] = useState({
+    website: me.website || "",
+    instagram: me.instagram || "",
+    twitter: me.twitter || "",
+    facebook: me.facebook || "",
+    youtube: me.youtube || "",
+    linkedin: me.linkedin || "",
+  });
+  const socialInputs: { key: keyof typeof socials; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
+    { key: "website", label: "Website", icon: Globe, hint: "https://example.com" },
+    { key: "instagram", label: "Instagram", icon: Instagram, hint: "@yourhandle" },
+    { key: "twitter", label: "X (Twitter)", icon: Twitter, hint: "@yourhandle" },
+    { key: "facebook", label: "Facebook", icon: Facebook, hint: "page name or URL" },
+    { key: "youtube", label: "YouTube", icon: Youtube, hint: "@channel or URL" },
+    { key: "linkedin", label: "LinkedIn", icon: Linkedin, hint: "profile or company URL" },
+  ];
   const mut = useMutation({
-    mutationFn: () => withBusy("Saving…", () => patch("/api/publishers/me", { companyName, contactEmail, about, logoImageId: logoId || null })),
+    mutationFn: () => withBusy("Saving…", () => patch("/api/publishers/me", { companyName, contactEmail, about, logoImageId: logoId || null, ...socials })),
     onSuccess: () => {
       toast.success("Company profile saved.");
       onSaved();
@@ -362,6 +381,29 @@ function CompanyDialog({ me, onClose, onSaved }: { me: Me; onClose: () => void; 
             <div className="flex items-center gap-3">
               <UploadButton kind="company-logo" accept="image/png" label={logoId ? "Replace logo" : "Upload logo"} onUploaded={(r) => setLogoId(r.id)} />
               {logoId ? <img src={imgSrc(logoId)} alt="logo" className="h-10 w-10 object-contain" /> : null}
+            </div>
+          </div>
+          <div className="space-y-2.5 rounded-xl bg-muted/40 p-3">
+            <p className="font-semibold text-black">Website &amp; social</p>
+            <p className="text-xs text-black/50">
+              Optional — enter a handle or paste the profile URL. These appear as icons next to your name on every magazine and edition page.
+            </p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {socialInputs.map((s) => (
+                <div key={s.key} className="space-y-1">
+                  <Label className="flex items-center gap-1.5 text-xs text-black/60">
+                    <s.icon className="h-3.5 w-3.5" /> {s.label}
+                  </Label>
+                  <Input
+                    value={socials[s.key]}
+                    onChange={(e) => setSocials((prev) => ({ ...prev, [s.key]: e.target.value }))}
+                    placeholder={s.hint}
+                    className="bg-white"
+                    aria-label={`${s.label} handle or URL`}
+                    maxLength={255}
+                  />
+                </div>
+              ))}
             </div>
           </div>
         </div>
