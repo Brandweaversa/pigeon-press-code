@@ -17,6 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
       "A digital newsstand: discover, favourite and read magazines from independent publishers — right in the app.",
     applicationName: name,
     manifest: "/manifest.webmanifest",
+    appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: name },
     icons: {
       icon: s?.app_icon_id ? `/api/images/${s.app_icon_id}` : "/icons/icon-192.png",
       apple: s?.app_icon_id ? `/api/images/${s.app_icon_id}` : "/icons/icon-180.png",
