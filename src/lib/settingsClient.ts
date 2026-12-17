@@ -2,6 +2,9 @@
 
 export const SETTING_KEYS = [
   "app_name",
+  "brand_slogan",
+  "brand_slogan_size",
+  "brand_slogan_color",
   "primary_color",
   "font_family",
   "splash_bg_color",
@@ -23,11 +26,16 @@ export type SettingsKey = (typeof SETTING_KEYS)[number];
 
 export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   app_name: "Pigeon Press",
+  brand_slogan: "",
+  brand_slogan_size: "12",
+  brand_slogan_color: "#8c8c8c",
   primary_color: "#274540",
   font_family: "inter",
   splash_bg_color: "#274540",
   splash_logo_id: "",
-  splash_logo_size: "medium",
+  // Splash logo width in px (legacy "small"/"medium"/"large" presets are still
+  // accepted and mapped to 96/160/240 on the frontend).
+  splash_logo_size: "160",
   splash_logo_position: "center",
   header_logo_id: "",
   header_logo_size: "medium",
@@ -39,3 +47,14 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   background_opacity: "0.10",
   app_icon_id: "",
 };
+
+/** Splash logo width in px. Accepts a plain number ("240") or the legacy
+ *  presets; anything unparseable falls back to the default. */
+export function splashLogoPx(size: string | undefined): number {
+  if (!size) return 160;
+  const n = Number(size);
+  if (Number.isFinite(n) && n > 0) return Math.min(Math.max(Math.round(n), 32), 640);
+  if (size === "small") return 96;
+  if (size === "large") return 240;
+  return 160; // "medium" and any legacy fallback
+}

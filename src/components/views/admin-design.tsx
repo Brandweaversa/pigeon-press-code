@@ -15,17 +15,43 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import type { SettingsKey } from "@/lib/settingsClient";
+import { splashLogoPx, type SettingsKey } from "@/lib/settingsClient";
 
 export function DesignConsole() {
   const settings = useLiveSettings();
   const qc = useQueryClient();
   const [opacity, setOpacity] = useState(10);
+  // Slogan font size + splash logo size: the saved settings are the source of
+  // truth; local override / text states exist only while dragging or typing,
+  // so no sync effects are needed.
+  const [sloganOverride, setSloganOverride] = useState<number | null>(null);
+  const [sloganText, setSloganText] = useState("");
+  const [splashOverride, setSplashOverride] = useState<number | null>(null);
+  const [splashText, setSplashText] = useState("");
 
   useEffect(() => {
     const savedOpacity = Number(settings?.background_opacity ?? 0.1);
     setOpacity(Number.isFinite(savedOpacity) ? savedOpacity * 100 : 10);
   }, [settings?.background_opacity]);
+
+  const sloganSize = sloganOverride ?? clampPx(settings?.brand_slogan_size, 12, 8, 32);
+  const splashSize = splashOverride ?? splashLogoPx(settings?.splash_logo_size);
+
+  // Commit a typed size: invalid or empty input snaps back to the current value.
+  const commitTypedSize = (
+    text: string,
+    min: number,
+    max: number,
+    apply: (v: number) => void,
+    save: (v: string) => void,
+  ) => {
+    const n = Number(text);
+    if (text.trim() && Number.isFinite(n) && n >= min && n <= max) {
+      const v = Math.round(n);
+      apply(v);
+      save(String(v));
+    }
+  };
 
   const save = useMutation({
     mutationFn: (b: Partial<Record<SettingsKey, string>>) => withBusy("Saving design…", () => put("/api/settings", b)),
@@ -44,6 +70,50 @@ export function DesignConsole() {
       <Card title="Brand & typography" icon={<Type className="h-4 w-4" />}>
         <Field label="App name">
           <Input defaultValue={settings.app_name} onBlur={(e) => save.mutate({ app_name: e.target.value })} className="bg-white" />
+        </Field>
+        <Field label="Brand slogan">
+          <Input defaultValue={settings.brand_slogan} onBlur={(e) => save.mutate({ brand_slogan: e.target.value })} placeholder="e.g. Stories worth reading" className="bg-white" />
+          <p className="text-[11px] text-black/45">Shown directly under the app name in the header. Leave empty to hide it.</p>
+        </Field>
+        <Field label={`Slogan font size — ${sloganSize}px`}>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <Slider
+                value={[sloganSize]}
+                min={8}
+                max={32}
+                step={1}
+                onValueChange={(values) => setSloganOverride(values[0] ?? 12)}
+                onValueCommit={(values) => save.mutate({ brand_slogan_size: String(values[0] ?? 12) })}
+                aria-label="Slogan font size"
+              />
+            </div>
+            <Input
+              type="number"
+              min={8}
+              max={32}
+              value={sloganText || String(sloganSize)}
+              onChange={(e) => setSloganText(e.target.value)}
+              onBlur={() => {
+                commitTypedSize(sloganText, 8, 32, setSloganOverride, (v) => save.mutate({ brand_slogan_size: v }));
+                setSloganText("");
+              }}
+              className="w-16 bg-white text-sm"
+              aria-label="Slogan font size in pixels"
+            />
+          </div>
+        </Field>
+        <Field label="Slogan color">
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              value={settings.brand_slogan_color || "#8c8c8c"}
+              onChange={(e) => save.mutate({ brand_slogan_color: e.target.value })}
+              className="h-9 w-14 cursor-pointer rounded-md border border-black/10 bg-white p-1"
+              aria-label="Slogan color"
+            />
+            <Input defaultValue={settings.brand_slogan_color} onBlur={(e) => save.mutate({ brand_slogan_color: e.target.value })} className="bg-white font-mono" />
+          </div>
         </Field>
         <Field label="Font">
           <Select value={settings.font_family} onValueChange={(v) => save.mutate({ font_family: v })}>
@@ -94,32 +164,53 @@ export function DesignConsole() {
         <Field label="Splash logo">
           <div className="flex items-center gap-3">
             <UploadButton kind="brand-logo" accept="image/png" label={settings.splash_logo_id ? "Replace logo" : "Upload logo (transparent PNG)"} onUploaded={(r) => save.mutate({ splash_logo_id: r.id })} />
-            {settings.splash_logo_id ? <img src={imgSrc(settings.splash_logo_id)} alt="splash logo" className="h-10 w-10 object-contain" /> : <span className="text-xs text-black/45">Using built-in mark</span>}
+            {settings.splash_logo_id ? <span className="text-xs text-black/45">Uploaded</span> : <span className="text-xs text-black/45">Using built-in mark</span>}
           </div>
-          <p className="mt-1 text-[11px] text-black/45">Shown alone on the splash screen — no text, just your logo.</p>
+          <div className="grid min-h-28 place-items-center overflow-hidden rounded-xl p-4 ring-1 ring-black/10" style={{ background: settings.splash_bg_color }}>
+            <img src={imgSrc(settings.splash_logo_id, "/icons/logo-mark.png")} alt="splash logo preview" className="object-contain" style={{ width: splashSize, maxWidth: "100%" }} />
+          </div>
+          <p className="mt-1 text-[11px] text-black/45">Shown alone on the splash screen — no text, just your logo, at the size set below.</p>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Logo size">
-            <Select value={settings.splash_logo_size} onValueChange={(v) => save.mutate({ splash_logo_size: v })}>
-              <SelectTrigger className="bg-white"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="small">Small</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="large">Large</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Logo position">
-            <Select value={settings.splash_logo_position} onValueChange={(v) => save.mutate({ splash_logo_position: v })}>
-              <SelectTrigger className="bg-white"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="center">Center</SelectItem>
-                <SelectItem value="left">Left</SelectItem>
-                <SelectItem value="right">Right</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
+        <Field label={`Logo size — ${splashSize}px`}>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <Slider
+                value={[splashSize]}
+                min={48}
+                max={480}
+                step={4}
+                onValueChange={(values) => setSplashOverride(values[0] ?? 160)}
+                onValueCommit={(values) => save.mutate({ splash_logo_size: String(values[0] ?? 160) })}
+                aria-label="Splash logo size"
+              />
+            </div>
+            <Input
+              type="number"
+              min={32}
+              max={640}
+              step={4}
+              value={splashText || String(splashSize)}
+              onChange={(e) => setSplashText(e.target.value)}
+              onBlur={() => {
+                commitTypedSize(splashText, 32, 640, setSplashOverride, (v) => save.mutate({ splash_logo_size: v }));
+                setSplashText("");
+              }}
+              className="w-20 bg-white text-sm"
+              aria-label="Splash logo size in pixels"
+            />
+          </div>
+          <p className="text-[11px] text-black/45">Any size in pixels — drag the slider (48–480) or type an exact value (32–640). The logo never grows past the screen width.</p>
+        </Field>
+        <Field label="Logo position">
+          <Select value={settings.splash_logo_position} onValueChange={(v) => save.mutate({ splash_logo_position: v })}>
+            <SelectTrigger className="bg-white"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="center">Center</SelectItem>
+              <SelectItem value="left">Left</SelectItem>
+              <SelectItem value="right">Right</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
       </Card>
 
       {/* header logo */}
@@ -214,6 +305,13 @@ export function DesignConsole() {
       </Card>
     </div>
   );
+}
+
+/** Parse a px-size setting, clamped to [min, max] with a fallback. */
+function clampPx(raw: string | undefined, fallback: number, min: number, max: number) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(Math.max(Math.round(n), min), max);
 }
 
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {

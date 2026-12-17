@@ -7,6 +7,7 @@ import { Compass, LibraryBig, Bookmark, Bell, UserRound, BookOpenText, ShieldChe
 import { api } from "@/lib/api";
 import { useApp, type ViewName } from "@/lib/store";
 import { useLiveSettings } from "@/components/use-live-settings";
+import { splashLogoPx } from "@/lib/settingsClient";
 import { imgSrc } from "@/components/shared";
 import { BusyOverlay } from "@/components/ui/busy-overlay";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const visible = TABS.filter((t) => !t.roles || (user?.role && t.roles.includes(user.role)));
   const appName = settings?.app_name || "Pigeon Press";
+  // Brand slogan, rendered directly under the app name in the header.
+  const slogan = (settings?.brand_slogan || "").trim();
+  const sloganSize = Math.min(Math.max(Math.round(Number(settings?.brand_slogan_size)) || 12, 8), 32);
+  const sloganColor = settings?.brand_slogan_color || "#8c8c8c";
   const showBack = (current.name === "magazine" || current.name === "edition" || current.name === "page") && stack.length > 1;
   const backLabel =
     current.name === "magazine" ? "Magazine" : current.name === "edition" ? "Edition" : current.params?.title || "Page";
@@ -198,12 +203,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   alt="logo"
                   className="object-contain"
                   style={{
-                    width:
-                      settings.splash_logo_size === "small"
-                        ? 64
-                        : settings.splash_logo_size === "large"
-                          ? 160
-                          : 104,
+                    // Admin sets any pixel width; capped to the viewport so
+                    // oversized values still fit the screen.
+                    width: splashLogoPx(settings.splash_logo_size),
+                    maxWidth: "80vw",
                   }}
                 />
               )}
@@ -239,9 +242,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
               />
             )}
-            <span className={cn("truncate font-semibold text-black", showBack ? "text-base" : "text-lg")}>
-              {showBack ? backLabel : appName}
-            </span>
+            {showBack ? (
+              <span className="truncate text-base font-semibold text-black">{backLabel}</span>
+            ) : (
+              <span className="flex min-w-0 flex-col justify-center leading-tight">
+                <span className="truncate text-lg font-semibold text-black">{appName}</span>
+                {slogan && (
+                  <span className="truncate" style={{ fontSize: sloganSize, color: sloganColor }}>
+                    {slogan}
+                  </span>
+                )}
+              </span>
+            )}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <button
