@@ -1,0 +1,73 @@
+import { NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import { auth, ok, bad } from "@/lib/api-helpers";
+
+const ROLES = ["READER", "PUBLISHER", "ADMIN"];
+
+/** GET /api/admin/notifications — recently sent notifications (newest first). */
+export async function GET() {
+  const { res } = await auth(["ADMIN"]);
+  if (res) return res;
+  const rows = await db.notification.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    include: { user: { select: { name: true, email: true, role: true } } },
+  });
+  return ok(
+    rows.map((n) => ({
+      id: n.id,
+      title: n.title,
+      body: n.body,
+      read: n.read,
+      createdAt: n.createdAt,
+      user: n.user,
+    }))
+  );
+}
+
+/** POST /api/admin/notifications — send a notification to users.
+ *  Body: { title, body, mode: "all" | "role" | "users", role?, userIds? } */
+export async function POST(req: NextRequest) {
+  const { res } = await auth(["ADMIN"]);
+  if (res) return res;
+  let payload: Record<string, unknown>;
+  try {
+    payload = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return bad("Invalid JSON body.");
+  }
+
+  const title = String(payload.title ?? "").trim();
+  const body = String(payload.body ?? "").trim();
+  if (title.length < 1 || title.length > 120) return bad("Title is required (max 120 characters).");
+  if (body.length < 1 || body.length > 2000) return bad("Message is required (max 2000 characters).");
+
+  const mode = String(payload.mode ?? "");
+  const where =
+    mode === "all"
+      ? {}
+      : mode === "role"
+        ? ROLES.includes(String(payload.role))
+          ? { role: String(payload.role) }
+          : null
+        : null;
+  if (!where) {
+    if (mode !== "users") return bad("Mode must be all, role or users.");
+    const ids = Array.isArray(payload.userIds) ? payload.userIds.map(String).filter(Boolean) : [];
+    if (!ids.length) return bad("Select at least one user.");
+    const found = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true } });
+    if (!found.length) return bad("None of the selected users exist.");
+    await db.notification.createMany({
+      data: found.map((u) => ({ userId: u.id, title, body })),
+    });
+    return ok({ sent: found.length });
+  }
+
+  // all / role: resolve recipients first so the admin gets an accurate "sent" figure.
+  const recipients = await db.user.findMany({ where, select: { id: true } });
+  if (!recipients.length) return bad("No users match this target.");
+  await db.notification.createMany({
+    data: recipients.map((u) => ({ userId: u.id, title, body })),
+  });
+  return ok({ sent: recipients.length });
+}

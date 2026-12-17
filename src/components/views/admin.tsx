@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye } from "lucide-react";
+import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search } from "lucide-react";
 import { api, post, put, patch, del } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { imgSrc, SectionTitle, EmptyState, fmtDate } from "@/components/shared";
@@ -29,6 +29,10 @@ type AdminMag = {
   publisher?: { id?: string; companyName: string } | null;
 };
 type PageRow = { slug: string; title: string; content: string; updatedAt: string };
+type AdminNotif = {
+  id: string; title: string; body: string; read: boolean; createdAt: string;
+  user: { name: string; email: string; role: string };
+};
 
 type Overview = {
   publishers: {
@@ -77,6 +81,19 @@ function Badge({ value, style }: { value: string; style: Record<string, string> 
     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${style[value] || "bg-black/5 text-black/60"}`}>
       {value}
     </span>
+  );
+}
+
+/** One row of the admin console's vertical section nav. */
+function NavTrigger({ value, icon, children }: { value: string; icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <TabsTrigger
+      value={value}
+      className="group flex h-auto w-full flex-none items-center justify-start gap-2.5 rounded-xl border border-transparent bg-white/50 px-3 py-2.5 text-sm font-medium text-black/60 hover:bg-white data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-black data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-black/10 [&_svg]:h-4 [&_svg]:w-4"
+    >
+      <span className="shrink-0 text-black/45 group-data-[state=active]:text-primary">{icon}</span>
+      {children}
+    </TabsTrigger>
   );
 }
 
@@ -159,21 +176,27 @@ export function AdminView() {
         </div>
       )}
 
-      <Tabs defaultValue="approvals">
-        <TabsList className="w-full justify-start overflow-x-auto">
-          <TabsTrigger value="approvals" className="gap-1.5">
-            Approvals {q && q.publishers.length > 0 ? `(${q.publishers.length})` : ""}
-          </TabsTrigger>
-          <TabsTrigger value="publishers">All publishers</TabsTrigger>
-          <TabsTrigger value="magazines">Magazines</TabsTrigger>
-          <TabsTrigger value="editions">Editions</TabsTrigger>
-          <TabsTrigger value="readers">Readers</TabsTrigger>
-          <TabsTrigger value="accounts">Accounts</TabsTrigger>
-          <TabsTrigger value="categories">Categories</TabsTrigger>
-          <TabsTrigger value="design" className="gap-1.5"><Settings2 className="h-3.5 w-3.5" /> Design</TabsTrigger>
-          <TabsTrigger value="pages">Legal pages</TabsTrigger>
+      <Tabs defaultValue="approvals" className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+        {/* vertical stacked section nav with icons */}
+        <TabsList className="h-auto w-full shrink-0 flex-col items-stretch gap-1 bg-transparent p-0 lg:sticky lg:top-20 lg:w-56">
+          <NavTrigger value="approvals" icon={<BadgeCheck />}>
+            <span className="truncate">Approvals</span>
+            {q && q.publishers.length > 0 && (
+              <span className="ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">{q.publishers.length}</span>
+            )}
+          </NavTrigger>
+          <NavTrigger value="publishers" icon={<Building2 />}><span className="truncate">All publishers</span></NavTrigger>
+          <NavTrigger value="magazines" icon={<BookOpen />}><span className="truncate">Magazines</span></NavTrigger>
+          <NavTrigger value="editions" icon={<Layers />}><span className="truncate">Editions</span></NavTrigger>
+          <NavTrigger value="readers" icon={<Users />}><span className="truncate">Readers</span></NavTrigger>
+          <NavTrigger value="accounts" icon={<UserCog />}><span className="truncate">Accounts</span></NavTrigger>
+          <NavTrigger value="categories" icon={<Tags />}><span className="truncate">Categories</span></NavTrigger>
+          <NavTrigger value="notifications" icon={<BellPlus />}><span className="truncate">Notifications</span></NavTrigger>
+          <NavTrigger value="design" icon={<Settings2 />}><span className="truncate">Design</span></NavTrigger>
+          <NavTrigger value="pages" icon={<FileText />}><span className="truncate">Legal pages</span></NavTrigger>
         </TabsList>
 
+        <div className="min-w-0 flex-1">
         {/* ------- approvals: pending publishers ------- */}
         <TabsContent value="approvals" className="space-y-4">
           <p className="text-sm text-black/55">
@@ -476,6 +499,11 @@ export function AdminView() {
           <CategoriesAdmin cats={cats || []} />
         </TabsContent>
 
+        {/* ------- notifications: compose + send to users ------- */}
+        <TabsContent value="notifications">
+          <NotificationsAdmin accounts={ov?.accounts ?? []} />
+        </TabsContent>
+
         {/* ------- design console ------- */}
         <TabsContent value="design">
           <DesignConsole />
@@ -485,6 +513,7 @@ export function AdminView() {
         <TabsContent value="pages">
           <PagesAdmin />
         </TabsContent>
+        </div>
       </Tabs>
 
       <RejectDialog target={rejectTarget} onClose={() => setRejectTarget(null)} onConfirm={(reason) => review.mutate({ type: "publisher", id: rejectTarget!.id, action: "reject", reason })} />
@@ -600,6 +629,186 @@ function CategoriesAdmin({ cats }: { cats: Cat[] }) {
         ))}
         {cats.length === 0 && <li className="px-4 py-6 text-sm text-black/50">No categories yet.</li>}
       </ul>
+    </div>
+  );
+}
+
+const NOTIF_TARGETS = [
+  { value: "all", label: "All users" },
+  { value: "role:READER", label: "All readers" },
+  { value: "role:PUBLISHER", label: "All publishers" },
+  { value: "role:ADMIN", label: "All admins" },
+  { value: "users", label: "Selected users…" },
+] as const;
+
+/** Compose and send a notification to every user, a role, or a hand-picked
+ *  list, and see what was sent recently. */
+function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
+  const qc = useQueryClient();
+  const [target, setTarget] = useState<string>("all");
+  const [filter, setFilter] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+
+  const mode = target === "users" ? "users" : target.startsWith("role:") ? "role" : "all";
+  const role = target.startsWith("role:") ? target.slice(5) : undefined;
+
+  const { data: recent } = useQuery({
+    queryKey: ["admin-notifications"],
+    queryFn: () => api<AdminNotif[]>("/api/admin/notifications"),
+  });
+
+  const send = useMutation({
+    mutationFn: () =>
+      withBusy("Sending…", () =>
+        post<{ sent: number }>("/api/admin/notifications", {
+          title: title.trim(),
+          body: body.trim(),
+          mode,
+          role,
+          userIds: [...picked],
+        })
+      ),
+    onSuccess: (r) => {
+      toast.success(`Notification sent to ${r.sent} user${r.sent === 1 ? "" : "s"}.`);
+      setTitle("");
+      setBody("");
+      setPicked(new Set());
+      setFilter("");
+      qc.invalidateQueries({ queryKey: ["admin-notifications"] });
+      qc.invalidateQueries({ queryKey: ["notifications"] }); // refresh bell badges
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const shown = accounts.filter(
+    (a) => !filter.trim() || `${a.name} ${a.email}`.toLowerCase().includes(filter.trim().toLowerCase())
+  );
+  const canSend = title.trim().length > 0 && body.trim().length > 0 && (mode !== "users" || picked.size > 0);
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3 rounded-2xl bg-white/85 p-4 ring-1 ring-black/5">
+        <p className="font-bold text-black">New notification</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label className="text-xs text-black/60">Send to</Label>
+            <Select value={target} onValueChange={setTarget}>
+              <SelectTrigger className="bg-white" aria-label="Notification recipients">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {NOTIF_TARGETS.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-black/60">Title</Label>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={120}
+              placeholder="e.g. New edition out now"
+              className="bg-white"
+              aria-label="Notification title"
+            />
+          </div>
+        </div>
+
+        {mode === "users" && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-black/60">Recipients — {picked.size} selected</Label>
+              {picked.size > 0 && (
+                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPicked(new Set())}>
+                  Clear selection
+                </Button>
+              )}
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-black/35" />
+              <Input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search name or email"
+                className="bg-white pl-8"
+                aria-label="Search accounts"
+              />
+            </div>
+            <ul className="max-h-56 divide-y divide-black/5 overflow-y-auto rounded-xl bg-white ring-1 ring-black/10">
+              {shown.map((a) => (
+                <li key={a.id}>
+                  <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-black/[0.03]">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 shrink-0 accent-primary"
+                      checked={picked.has(a.id)}
+                      onChange={() => toggle(a.id)}
+                      aria-label={`Include ${a.name}`}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-sm text-black">
+                      {a.name} <span className="text-black/45">· {a.email}</span>
+                    </span>
+                    <Badge value={a.role} style={roleStyle} />
+                  </label>
+                </li>
+              ))}
+              {shown.length === 0 && <li className="px-3 py-4 text-sm text-black/50">No accounts match.</li>}
+            </ul>
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <Label className="text-xs text-black/60">Message</Label>
+          <Textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={2000}
+            placeholder="What do you want to tell them?"
+            className="min-h-[96px] bg-white"
+            aria-label="Notification message"
+          />
+          <p className="text-right text-[11px] text-black/40">{body.length}/2000</p>
+        </div>
+        <Button className="gap-1.5" disabled={!canSend || send.isPending} onClick={() => send.mutate()}>
+          <Send className="h-4 w-4" /> Send notification
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        <p className="font-bold text-black">Recently sent</p>
+        {!recent || recent.length === 0 ? (
+          <p className="text-sm text-black/50">Nothing sent yet.</p>
+        ) : (
+          <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white/85 ring-1 ring-black/5">
+            {recent.map((n) => (
+              <li key={n.id} className="px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate text-sm font-semibold text-black">{n.title}</p>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${n.read ? "bg-black/5 text-black/50" : "bg-emerald-100 text-emerald-800"}`}>
+                    {n.read ? "read" : "new"}
+                  </span>
+                  <span className="shrink-0 text-xs text-black/45">{fmtDate(n.createdAt)}</span>
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-xs text-black/60">{n.body}</p>
+                <p className="mt-0.5 truncate text-xs text-black/45">
+                  to {n.user.name} · {n.user.email} · {n.user.role}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
