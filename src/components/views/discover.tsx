@@ -6,6 +6,7 @@ import { Search, Sparkles, Newspaper } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { EditionCard, EditionSkeleton, SectionTitle, EmptyState, type EditionCardData } from "@/components/shared";
+import { AdBannerCarousel } from "@/components/ad-banner-carousel";
 import { Input } from "@/components/ui/input";
 import { motion } from "framer-motion";
 
@@ -22,6 +23,8 @@ export function DiscoverView() {
 
   return (
     <div className="space-y-8">
+      {/* sponsored banners — admin-managed, sit above everything on Discover */}
+      <AdBannerCarousel />
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
         <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-black">Discover</h1>
         <p className="mt-1 text-sm text-black/55 md:text-base">

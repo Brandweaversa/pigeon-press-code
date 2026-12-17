@@ -16,6 +16,8 @@ const BGSIZE = ["cover", "contain", "auto"];
 const PX_SIZES: Partial<Record<SettingsKey, [number, number]>> = {
   splash_logo_size: [32, 640],
   brand_slogan_size: [8, 32],
+  ads_radius: [0, 64],
+  ads_interval: [2, 60],
 };
 const isPx = (val: string, [min, max]: [number, number]) =>
   !isNaN(Number(val)) && Number(val) >= min && Number(val) <= max && Number.isInteger(Number(val));

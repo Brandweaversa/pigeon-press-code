@@ -20,6 +20,8 @@ export const SETTING_KEYS = [
   "background_parallax",
   "background_opacity",
   "app_icon_id",
+  "ads_radius",
+  "ads_interval",
 ] as const;
 
 export type SettingsKey = (typeof SETTING_KEYS)[number];
@@ -46,6 +48,9 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   background_parallax: "off",
   background_opacity: "0.10",
   app_icon_id: "",
+  // Ad banner carousel: corner radius in px and seconds per slide.
+  ads_radius: "16",
+  ads_interval: "5",
 };
 
 /** Splash logo width in px. Accepts a plain number ("240") or the legacy
@@ -57,4 +62,18 @@ export function splashLogoPx(size: string | undefined): number {
   if (size === "small") return 96;
   if (size === "large") return 240;
   return 160; // "medium" and any legacy fallback
+}
+
+/** Ad banner corner radius in px (0–64). */
+export function adsRadiusPx(size: string | undefined): number {
+  const n = Number(size);
+  if (!Number.isFinite(n) || n < 0) return 16;
+  return Math.min(Math.round(n), 64);
+}
+
+/** Seconds each banner stays on screen before sliding to the next (2–60). */
+export function adsIntervalSec(value: string | undefined): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 5;
+  return Math.min(Math.max(Math.round(n), 2), 60);
 }

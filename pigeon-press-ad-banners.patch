@@ -1,0 +1,834 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 91f696d..b21b9d2 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -108,14 +108,16 @@ model Notification {
+ }
+ 
+ model Image {
+-  id        String   @id @default(cuid())
+-  kind      String // cover | logo | background | icon | edition
++  id        String     @id @default(cuid())
++  kind      String     // cover | logo | background | icon | edition | ad-banner
+   mime      String
+   size      Int
+   width     Int?
+   height    Int?
+   data      Bytes
+-  createdAt DateTime @default(now())
++  createdAt DateTime   @default(now())
++
++  adBanners AdBanner[]
+ }
+ 
+ model Setting {
+@@ -129,3 +131,18 @@ model Page {
+   content   String   @db.Text
+   updatedAt DateTime @updatedAt
+ }
++
++/** Sponsored banners managed by the admin; shown in a rotating carousel
++ *  above the Discover feed. */
++model AdBanner {
++  id        String   @id @default(cuid())
++  title     String
++  imageId   String
++  image     Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
++  linkUrl   String?  @db.Text
++  active    Boolean  @default(true)
++  sortOrder Int      @default(0) // carousel order, managed by the admin
++  createdAt DateTime @default(now())
++
++  @@index([active, sortOrder])
++}
+diff --git a/src/app/api/admin/ads/[id]/route.ts b/src/app/api/admin/ads/[id]/route.ts
+new file mode 100644
+index 0000000..0dd76e6
+--- /dev/null
++++ b/src/app/api/admin/ads/[id]/route.ts
+@@ -0,0 +1,62 @@
++import { NextRequest } from "next/server";
++import { db } from "@/lib/db";
++import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
++
++type Ctx = { params: Promise<{ id: string }> };
++
++/** PATCH /api/admin/ads/:id — edit, show/hide or reorder a banner.
++ *  Body: any of { title, linkUrl, imageId, active, sortOrder } */
++export async function PATCH(req: NextRequest, { params }: Ctx) {
++  const { id } = await params;
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  const banner = await db.adBanner.findUnique({ where: { id } });
++  if (!banner) return bad("Banner not found.", 404);
++
++  let body: Record<string, unknown>;
++  try {
++    body = (await req.json()) as Record<string, unknown>;
++  } catch {
++    return bad("Invalid JSON body.");
++  }
++
++  const data: { title?: string; linkUrl?: string | null; imageId?: string; active?: boolean; sortOrder?: number } = {};
++
++  if (body.title !== undefined) {
++    const title = String(body.title).trim();
++    if (title.length < 1 || title.length > 120) return bad("Title is required (max 120 characters).");
++    data.title = title;
++  }
++  if (body.linkUrl !== undefined) {
++    const linkUrl = String(body.linkUrl ?? "").trim();
++    if (linkUrl && !isHttpUrl(linkUrl)) return bad("Link must be a full URL starting with http:// or https://.");
++    data.linkUrl = linkUrl || null;
++  }
++  if (body.imageId !== undefined) {
++    const imageId = String(body.imageId).trim();
++    const img = await db.image.findUnique({ where: { id: imageId } });
++    if (!img) return bad("Banner image not found — upload it again.");
++    data.imageId = imageId;
++  }
++  if (body.active !== undefined) data.active = body.active === true;
++  if (body.sortOrder !== undefined) {
++    const n = Number(body.sortOrder);
++    if (!Number.isInteger(n) || n < 0) return bad("sortOrder must be a whole number of 0 or more.");
++    data.sortOrder = n;
++  }
++  if (!Object.keys(data).length) return bad("Nothing to update.");
++
++  const updated = await db.adBanner.update({ where: { id }, data });
++  return ok(updated);
++}
++
++/** DELETE /api/admin/ads/:id — remove a banner (its image row goes with it). */
++export async function DELETE(_req: NextRequest, { params }: Ctx) {
++  const { id } = await params;
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  const banner = await db.adBanner.findUnique({ where: { id } });
++  if (!banner) return bad("Banner not found.", 404);
++  await db.adBanner.delete({ where: { id } });
++  return ok({ deleted: true });
++}
+diff --git a/src/app/api/admin/ads/route.ts b/src/app/api/admin/ads/route.ts
+new file mode 100644
+index 0000000..31a6611
+--- /dev/null
++++ b/src/app/api/admin/ads/route.ts
+@@ -0,0 +1,58 @@
++import { NextRequest } from "next/server";
++import { db } from "@/lib/db";
++import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
++
++/** GET /api/admin/ads — every banner, including hidden ones, in display order. */
++export async function GET() {
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  const rows = await db.adBanner.findMany({
++    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
++  });
++  return ok(rows);
++}
++
++/** POST /api/admin/ads — publish a new banner. Body: { title, imageId, linkUrl?, active? } */
++export async function POST(req: NextRequest) {
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  let body: Record<string, unknown>;
++  try {
++    body = (await req.json()) as Record<string, unknown>;
++  } catch {
++    return bad("Invalid JSON body.");
++  }
++
++  const title = String(body.title ?? "").trim();
++  const imageId = String(body.imageId ?? "").trim();
++  const linkUrl = String(body.linkUrl ?? "").trim();
++  const active = body.active === false ? false : true;
++  if (title.length < 1 || title.length > 120) return bad("Title is required (max 120 characters).");
++  if (!imageId) return bad("Upload a banner image first.");
++  const img = await db.image.findUnique({ where: { id: imageId } });
++  if (!img) return bad("Banner image not found — upload it again.");
++  if (linkUrl && !isHttpUrl(linkUrl)) return bad("Link must be a full URL starting with http:// or https://.");
++
++  const last = await db.adBanner.aggregate({ _max: { sortOrder: true } });
++  const banner = await db.adBanner.create({
++    data: {
++      title,
++      imageId,
++      linkUrl: linkUrl || null,
++      active,
++      sortOrder: (last._max.sortOrder ?? 0) + 1,
++    },
++  });
++  return ok(
++    {
++      id: banner.id,
++      title: banner.title,
++      imageId: banner.imageId,
++      linkUrl: banner.linkUrl,
++      active: banner.active,
++      sortOrder: banner.sortOrder,
++      createdAt: banner.createdAt,
++    },
++    201
++  );
++}
+diff --git a/src/app/api/ads/route.ts b/src/app/api/ads/route.ts
+new file mode 100644
+index 0000000..6ef8c55
+--- /dev/null
++++ b/src/app/api/ads/route.ts
+@@ -0,0 +1,19 @@
++import { db } from "@/lib/db";
++import { ok } from "@/lib/api-helpers";
++
++/** GET /api/ads — active ad banners for the public carousel, in display order. */
++export async function GET() {
++  const rows = await db.adBanner.findMany({
++    where: { active: true },
++    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
++    include: { image: { select: { id: true } } },
++  });
++  return ok(
++    rows.map((b) => ({
++      id: b.id,
++      title: b.title,
++      imageId: b.imageId,
++      linkUrl: b.linkUrl || null,
++    }))
++  );
++}
+diff --git a/src/app/api/images/route.ts b/src/app/api/images/route.ts
+index c1cb5e7..cc3c30c 100644
+--- a/src/app/api/images/route.ts
++++ b/src/app/api/images/route.ts
+@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
+     const file = form.get("file");
+     const kind = String(form.get("kind") || "");
+     if (!(file instanceof File)) return bad("No file received.");
+-    if (!["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon"].includes(kind))
++    if (!["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon", "ad-banner"].includes(kind))
+       return bad("Unknown image kind.");
+     if (!user || !canUploadKind(user.role, kind))
+       return bad("You do not have permission to upload that kind of image.", 403);
+diff --git a/src/app/api/settings/route.ts b/src/app/api/settings/route.ts
+index 03da87c..4e467e0 100644
+--- a/src/app/api/settings/route.ts
++++ b/src/app/api/settings/route.ts
+@@ -16,6 +16,8 @@ const BGSIZE = ["cover", "contain", "auto"];
+ const PX_SIZES: Partial<Record<SettingsKey, [number, number]>> = {
+   splash_logo_size: [32, 640],
+   brand_slogan_size: [8, 32],
++  ads_radius: [0, 64],
++  ads_interval: [2, 60],
+ };
+ const isPx = (val: string, [min, max]: [number, number]) =>
+   !isNaN(Number(val)) && Number(val) >= min && Number(val) <= max && Number.isInteger(Number(val));
+diff --git a/src/components/ad-banner-carousel.tsx b/src/components/ad-banner-carousel.tsx
+new file mode 100644
+index 0000000..83561d7
+--- /dev/null
++++ b/src/components/ad-banner-carousel.tsx
+@@ -0,0 +1,188 @@
++"use client";
++
++import { useCallback, useEffect, useRef, useState } from "react";
++import { useQuery } from "@tanstack/react-query";
++import { ChevronLeft, ChevronRight } from "lucide-react";
++import { api } from "@/lib/api";
++import { cn } from "@/lib/utils";
++import { imgSrc } from "@/components/shared";
++import { useLiveSettings } from "@/components/use-live-settings";
++import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
++
++type Ad = { id: string; title: string; imageId: string; linkUrl: string | null };
++
++const SLIDE_MS = 500;
++
++/** Rotating sponsored banners shown above the Discover feed. Infinite loop,
++ *  slide transition, swipe + arrow + dot navigation. Corner radius and the
++ *  seconds per slide come from the ads design settings. Renders nothing
++ *  when there are no active banners. */
++export function AdBannerCarousel() {
++  const settings = useLiveSettings();
++  const { data } = useQuery({ queryKey: ["ads"], queryFn: () => api<Ad[]>("/api/ads") });
++  const banners = data ?? [];
++  const count = banners.length;
++
++  // pos may temporarily point at a clone (-1 or count); it is snapped back to
++  // a real slide right after the slide transition finishes.
++  const [pos, setPos] = useState(0);
++  const [anim, setAnim] = useState(true);
++  const [paused, setPaused] = useState(false);
++  const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
++  const touchX = useRef<number | null>(null);
++
++  const radius = adsRadiusPx(settings?.ads_radius);
++  const interval = adsIntervalSec(settings?.ads_interval);
++  const current = count ? ((pos % count) + count) % count : 0;
++
++  const snapSoon = useCallback(() => {
++    if (snapTimer.current) clearTimeout(snapTimer.current);
++    snapTimer.current = setTimeout(() => {
++      setPos((p) => {
++        if (p < 0 || p > count - 1) {
++          setAnim(false); // jump between clones without a visible transition
++          return ((p % count) + count) % count;
++        }
++        return p;
++      });
++    }, SLIDE_MS + 30);
++  }, [count]);
++
++  useEffect(() => () => {
++    if (snapTimer.current) clearTimeout(snapTimer.current);
++  }, []);
++
++  const go = useCallback(
++    (delta: number) => {
++      if (count < 2) return;
++      if (snapTimer.current) clearTimeout(snapTimer.current);
++      setAnim(true);
++      setPos((p) => {
++        const base = p < 0 || p > count - 1 ? ((p % count) + count) % count : p;
++        return base + delta;
++      });
++      snapSoon();
++    },
++    [count, snapSoon]
++  );
++
++  // auto-rotate; restarts after manual navigation so every slide gets a full interval
++  useEffect(() => {
++    if (paused || count < 2) return;
++    const t = setInterval(() => go(1), interval * 1000);
++    return () => clearInterval(t);
++  }, [paused, count, interval, go, pos]);
++
++  if (count === 0) return null;
++
++  const slides = count > 1 ? [banners[count - 1], ...banners, banners[0]] : banners;
++  const offset = count > 1 ? pos + 1 : 0;
++  const jump = (i: number) => {
++    if (i === current) return;
++    if (snapTimer.current) clearTimeout(snapTimer.current);
++    setAnim(true);
++    setPos(i);
++    snapSoon();
++  };
++
++  return (
++    <section
++      aria-roledescription="carousel"
++      aria-label="Sponsored banners"
++      className="relative"
++      onMouseEnter={() => setPaused(true)}
++      onMouseLeave={() => setPaused(false)}
++      onFocus={() => setPaused(true)}
++      onBlur={() => setPaused(false)}
++      onTouchStart={(e) => {
++        setPaused(true);
++        touchX.current = e.touches[0]?.clientX ?? null;
++      }}
++      onTouchEnd={(e) => {
++        const start = touchX.current;
++        const end = e.changedTouches[0]?.clientX ?? null;
++        if (start !== null && end !== null && Math.abs(end - start) > 40) go(end < start ? 1 : -1);
++        touchX.current = null;
++        setPaused(false);
++      }}
++    >
++      <div className="relative overflow-hidden bg-muted shadow-sm ring-1 ring-black/10" style={{ borderRadius: radius }}>
++        <div
++          className={cn("flex", count > 1 && anim && "transition-transform ease-in-out")}
++          style={{
++            transform: `translateX(-${offset * 100}%)`,
++            transitionDuration: `${SLIDE_MS}ms`,
++          }}
++        >
++          {slides.map((ad, i) => {
++            const inner = (
++              <>
++                <img
++                  src={imgSrc(ad.imageId)}
++                  alt={ad.title}
++                  className="h-[150px] w-full object-cover sm:h-[200px] md:h-[240px]"
++                  loading={i === 1 || count === 1 ? "eager" : "lazy"}
++                  draggable={false}
++                />
++                <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
++                  Ad
++                </span>
++              </>
++            );
++            return (
++              <div
++                key={`${ad.id}-${i}`}
++                className="relative w-full shrink-0 grow-0 basis-full"
++                aria-hidden={count > 1 && (i === 0 || i === slides.length - 1)}
++              >
++                {ad.linkUrl ? (
++                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block">
++                    {inner}
++                  </a>
++                ) : (
++                  inner
++                )}
++              </div>
++            );
++          })}
++        </div>
++
++        {count > 1 && (
++          <>
++            <button
++              type="button"
++              aria-label="Previous banner"
++              onClick={() => go(-1)}
++              className="absolute left-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-black shadow-md hover:bg-white sm:flex"
++            >
++              <ChevronLeft className="h-4 w-4" />
++            </button>
++            <button
++              type="button"
++              aria-label="Next banner"
++              onClick={() => go(1)}
++              className="absolute right-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-black shadow-md hover:bg-white sm:flex"
++            >
++              <ChevronRight className="h-4 w-4" />
++            </button>
++            <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5">
++              {banners.map((ad, i) => (
++                <button
++                  key={ad.id}
++                  type="button"
++                  aria-label={`Go to banner ${i + 1}`}
++                  aria-current={i === current}
++                  onClick={() => jump(i)}
++                  className={cn(
++                    "h-1.5 rounded-full transition-all duration-300",
++                    i === current ? "w-5 bg-white" : "w-1.5 bg-white/60 hover:bg-white/90"
++                  )}
++                />
++              ))}
++            </div>
++          </>
++        )}
++      </div>
++    </section>
++  );
++}
+diff --git a/src/components/views/admin.tsx b/src/components/views/admin.tsx
+index 0c22a87..83903b7 100644
+--- a/src/components/views/admin.tsx
++++ b/src/components/views/admin.tsx
+@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+ import { useState } from "react";
+ import { useSession } from "next-auth/react";
+ import { toast } from "sonner";
+-import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search } from "lucide-react";
++import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown } from "lucide-react";
+ import { api, post, put, patch, del } from "@/lib/api";
+ import { withBusy } from "@/lib/busy";
+ import { imgSrc, SectionTitle, EmptyState, fmtDate } from "@/components/shared";
+@@ -16,6 +16,11 @@ import { Textarea } from "@/components/ui/textarea";
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
++import { Switch } from "@/components/ui/switch";
++import { Slider } from "@/components/ui/slider";
++import { UploadButton } from "@/components/upload-button";
++import { useLiveSettings } from "@/components/use-live-settings";
++import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
+ import { DesignConsole } from "@/components/views/admin-design";
+ 
+ type Queue = {
+@@ -33,6 +38,10 @@ type AdminNotif = {
+   id: string; title: string; body: string; read: boolean; createdAt: string;
+   user: { name: string; email: string; role: string };
+ };
++type AdRow = {
++  id: string; title: string; imageId: string; linkUrl: string | null;
++  active: boolean; sortOrder: number; createdAt: string;
++};
+ 
+ type Overview = {
+   publishers: {
+@@ -191,6 +200,7 @@ export function AdminView() {
+           <NavTrigger value="readers" icon={<Users />}><span className="truncate">Readers</span></NavTrigger>
+           <NavTrigger value="accounts" icon={<UserCog />}><span className="truncate">Accounts</span></NavTrigger>
+           <NavTrigger value="categories" icon={<Tags />}><span className="truncate">Categories</span></NavTrigger>
++          <NavTrigger value="ads" icon={<Megaphone />}><span className="truncate">Ads</span></NavTrigger>
+           <NavTrigger value="notifications" icon={<BellPlus />}><span className="truncate">Notifications</span></NavTrigger>
+           <NavTrigger value="design" icon={<Settings2 />}><span className="truncate">Design</span></NavTrigger>
+           <NavTrigger value="pages" icon={<FileText />}><span className="truncate">Legal pages</span></NavTrigger>
+@@ -499,6 +509,11 @@ export function AdminView() {
+           <CategoriesAdmin cats={cats || []} />
+         </TabsContent>
+ 
++        {/* ------- ads: publish and manage sponsored banners ------- */}
++        <TabsContent value="ads">
++          <AdsAdmin />
++        </TabsContent>
++
+         {/* ------- notifications: compose + send to users ------- */}
+         <TabsContent value="notifications">
+           <NotificationsAdmin accounts={ov?.accounts ?? []} />
+@@ -575,6 +590,276 @@ function RejectDialog({
+   );
+ }
+ 
++/** Publish and manage the sponsored banners that rotate above Discover. */
++function AdsAdmin() {
++  const qc = useQueryClient();
++  const settings = useLiveSettings();
++  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads") });
++
++  const [title, setTitle] = useState("");
++  const [linkUrl, setLinkUrl] = useState("");
++  const [pendingImage, setPendingImage] = useState<{ id: string; url: string } | null>(null);
++  // null = the admin has not touched the slider yet — show the live server value
++  const [radius, setRadius] = useState<number | null>(null);
++  const [intervalSec, setIntervalSec] = useState<number | null>(null);
++  const [editing, setEditing] = useState<AdRow | null>(null);
++  const [confirmDel, setConfirmDel] = useState<AdRow | null>(null);
++
++  const radiusVal = radius ?? adsRadiusPx(settings?.ads_radius);
++  const intervalVal = intervalSec ?? adsIntervalSec(settings?.ads_interval);
++
++  const invalidate = () => {
++    qc.invalidateQueries({ queryKey: ["admin-ads"] });
++    qc.invalidateQueries({ queryKey: ["ads"] });
++  };
++
++  const create = useMutation({
++    mutationFn: () =>
++      withBusy("Publishing banner…", () =>
++        post("/api/admin/ads", { title: title.trim(), imageId: pendingImage!.id, linkUrl: linkUrl.trim() })
++      ),
++    onSuccess: () => {
++      toast.success("Banner published — it now rotates above Discover.");
++      setTitle("");
++      setLinkUrl("");
++      setPendingImage(null);
++      invalidate();
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  const update = useMutation({
++    mutationFn: (b: { id: string; data: Record<string, unknown> }) =>
++      withBusy("Saving…", () => patch("/api/admin/ads/" + b.id, b.data)),
++    onSuccess: () => invalidate(),
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  const remove = useMutation({
++    mutationFn: (id: string) => withBusy("Deleting banner…", () => del("/api/admin/ads/" + id)),
++    onSuccess: () => {
++      toast.success("Banner deleted.");
++      setConfirmDel(null);
++      invalidate();
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  const saveDisplay = useMutation({
++    mutationFn: () =>
++      withBusy("Saving…", () => put("/api/settings", { ads_radius: String(radiusVal), ads_interval: String(intervalVal) })),
++    onSuccess: () => {
++      toast.success("Display settings saved — the carousel updates immediately.");
++      qc.invalidateQueries({ queryKey: ["settings"] });
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  // Reorder by swapping sortOrder with the neighbour above/below.
++  const move = (b: AdRow, dir: -1 | 1) => {
++    const list = ads ?? [];
++    const i = list.findIndex((x) => x.id === b.id);
++    const j = i + dir;
++    if (i < 0 || j < 0 || j >= list.length) return;
++    update.mutate({ id: b.id, data: { sortOrder: list[j].sortOrder } });
++    update.mutate({ id: list[j].id, data: { sortOrder: b.sortOrder } });
++  };
++
++  const canPublish = title.trim().length > 0 && !!pendingImage;
++
++  return (
++    <div className="space-y-4">
++      {/* publish a new banner */}
++      <div className="space-y-3 rounded-2xl bg-white/85 p-4 ring-1 ring-black/5">
++        <p className="font-bold text-black">New banner</p>
++        <div className="flex flex-col gap-3 sm:flex-row">
++          <div className="grid h-[110px] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-black/20 bg-muted/40 sm:w-[190px]">
++            {pendingImage ? (
++              <img src={pendingImage.url} alt="Banner preview" className="h-full w-full object-cover" />
++            ) : (
++              <UploadButton kind="ad-banner" label="Upload image" onUploaded={setPendingImage} />
++            )}
++          </div>
++          <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
++            <Input
++              value={title}
++              onChange={(e) => setTitle(e.target.value)}
++              maxLength={120}
++              placeholder="Banner title (internal, also the image alt text)"
++              className="bg-white"
++              aria-label="Banner title"
++            />
++            <Input
++              value={linkUrl}
++              onChange={(e) => setLinkUrl(e.target.value)}
++              placeholder="Click-through link — optional, e.g. https://example.com/promo"
++              className="bg-white"
++              aria-label="Banner link URL"
++            />
++            <div className="flex flex-wrap items-center gap-2">
++              {pendingImage && (
++                <Button size="sm" variant="ghost" onClick={() => setPendingImage(null)}>
++                  Replace image
++                </Button>
++              )}
++              <Button size="sm" className="gap-1.5" disabled={!canPublish || create.isPending} onClick={() => create.mutate()}>
++                <Megaphone className="h-4 w-4" /> Publish banner
++              </Button>
++              <span className="text-xs text-black/45">PNG, JPG or WebP · up to 2 MB</span>
++            </div>
++          </div>
++        </div>
++      </div>
++
++      {/* carousel display settings */}
++      <div className="space-y-3 rounded-2xl bg-white/85 p-4 ring-1 ring-black/5">
++        <p className="font-bold text-black">Carousel display</p>
++        <div className="grid gap-4 md:grid-cols-2">
++          <div className="space-y-1.5">
++            <Label className="text-xs text-black/60">Rounded corners — {radiusVal} px</Label>
++            <Slider
++              value={[radiusVal]}
++              min={0}
++              max={64}
++              step={1}
++              onValueChange={(v) => setRadius(v[0])}
++              aria-label="Banner corner radius in pixels"
++            />
++          </div>
++          <div className="space-y-1.5">
++            <Label className="text-xs text-black/60">Seconds per slide — {intervalVal} s</Label>
++            <Slider
++              value={[intervalVal]}
++              min={2}
++              max={60}
++              step={1}
++              onValueChange={(v) => setIntervalSec(v[0])}
++              aria-label="Seconds each banner stays on screen"
++            />
++          </div>
++        </div>
++        <Button size="sm" disabled={saveDisplay.isPending} onClick={() => saveDisplay.mutate()}>
++          Save display settings
++        </Button>
++        <p className="text-xs text-black/45">
++          Banners rotate in an infinite loop with a slide transition — they pause while a visitor hovers, focuses or swipes.
++        </p>
++      </div>
++
++      {/* manage existing banners */}
++      <div className="space-y-2">
++        <p className="font-bold text-black">Published banners {ads && ads.length > 0 ? `(${ads.length})` : ""}</p>
++        {!ads || ads.length === 0 ? (
++          <p className="text-sm text-black/50">No banners yet — publish one above and it appears above Discover immediately.</p>
++        ) : (
++          <ul className="space-y-2">
++            {ads.map((b, i) => (
++              <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-white/85 p-3 ring-1 ring-black/5">
++                <div className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
++                  <img src={imgSrc(b.imageId)} alt="" className="h-full w-full object-cover" />
++                </div>
++                <div className="min-w-0 flex-1">
++                  <p className="truncate font-semibold text-black">{b.title}</p>
++                  <p className="truncate text-xs text-black/50">
++                    {b.linkUrl ? b.linkUrl.replace(/^https?:\/\//, "") : "No link"} · #{i + 1} in rotation
++                  </p>
++                </div>
++                <div className="flex items-center gap-1">
++                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} earlier`} disabled={i === 0} onClick={() => move(b, -1)}>
++                    <ChevronUp className="h-4 w-4" />
++                  </Button>
++                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} later`} disabled={i === (ads?.length ?? 1) - 1} onClick={() => move(b, 1)}>
++                    <ChevronDown className="h-4 w-4" />
++                  </Button>
++                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${b.title}`} onClick={() => setEditing(b)}>
++                    <Pencil className="h-4 w-4" />
++                  </Button>
++                  <Button size="icon" variant="ghost" className="h-8 w-8 text-black/40 hover:text-red-600" aria-label={`Delete ${b.title}`} onClick={() => setConfirmDel(b)}>
++                    <Trash2 className="h-4 w-4" />
++                  </Button>
++                </div>
++                <div className="flex items-center gap-2">
++                  <span className="text-xs text-black/45">{b.active ? "Live" : "Hidden"}</span>
++                  <Switch
++                    checked={b.active}
++                    onCheckedChange={(v) => {
++                      update.mutate({ id: b.id, data: { active: v } });
++                      toast.success(v ? "Banner is live." : "Banner hidden from readers.");
++                    }}
++                    aria-label={`Toggle ${b.title}`}
++                  />
++                </div>
++              </li>
++            ))}
++          </ul>
++        )}
++      </div>
++
++      <EditAdDialog banner={editing} onClose={() => setEditing(null)} />
++      <ConfirmDialog
++        target={confirmDel ? { title: `Delete “${confirmDel.title}”?`, body: "The banner is removed from the carousel immediately. Its image is deleted too.", run: () => remove.mutate(confirmDel.id) } : null}
++        onClose={() => setConfirmDel(null)}
++      />
++    </div>
++  );
++}
++
++function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () => void }) {
++  const qc = useQueryClient();
++  const [title, setTitle] = useState<string | null>(null);
++  const [linkUrl, setLinkUrl] = useState<string | null>(null);
++  const [imageId, setImageId] = useState<string | null>(null);
++  const t = title ?? banner?.title ?? "";
++  const l = linkUrl ?? banner?.linkUrl ?? "";
++  const img = imageId ?? banner?.imageId ?? "";
++
++  const save = useMutation({
++    mutationFn: () =>
++      withBusy("Saving…", () => {
++        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim() };
++        if (imageId) data.imageId = imageId;
++        return patch("/api/admin/ads/" + banner!.id, data);
++      }),
++    onSuccess: () => {
++      toast.success("Banner updated.");
++      qc.invalidateQueries({ queryKey: ["admin-ads"] });
++      qc.invalidateQueries({ queryKey: ["ads"] });
++      onClose();
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  return (
++    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); } }}>
++      <DialogContent>
++        <DialogHeader>
++          <DialogTitle>Edit banner</DialogTitle>
++        </DialogHeader>
++        <div className="space-y-2">
++          <div className="space-y-1">
++            <Label className="text-xs text-black/60">Title</Label>
++            <Input value={t} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="bg-white" aria-label="Banner title" />
++          </div>
++          <div className="space-y-1">
++            <Label className="text-xs text-black/60">Link URL (optional)</Label>
++            <Input value={l} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…" className="bg-white" aria-label="Banner link URL" />
++          </div>
++          <div className="flex items-center gap-3">
++            <div className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
++              {img && <img src={imgSrc(img)} alt="" className="h-full w-full object-cover" />}
++            </div>
++            <UploadButton kind="ad-banner" label="Replace image" onUploaded={(r) => setImageId(r.id)} />
++          </div>
++        </div>
++        <DialogFooter>
++          <Button variant="outline" onClick={() => { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); }}>Cancel</Button>
++          <Button disabled={save.isPending || t.trim().length === 0} onClick={() => save.mutate()}>Save changes</Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}
++
+ function CategoriesAdmin({ cats }: { cats: Cat[] }) {
+   const qc = useQueryClient();
+   const [name, setName] = useState("");
+diff --git a/src/components/views/discover.tsx b/src/components/views/discover.tsx
+index 794bbff..922ca58 100644
+--- a/src/components/views/discover.tsx
++++ b/src/components/views/discover.tsx
+@@ -6,6 +6,7 @@ import { Search, Sparkles, Newspaper } from "lucide-react";
+ import { api } from "@/lib/api";
+ import { useApp } from "@/lib/store";
+ import { EditionCard, EditionSkeleton, SectionTitle, EmptyState, type EditionCardData } from "@/components/shared";
++import { AdBannerCarousel } from "@/components/ad-banner-carousel";
+ import { Input } from "@/components/ui/input";
+ import { motion } from "framer-motion";
+ 
+@@ -22,6 +23,8 @@ export function DiscoverView() {
+ 
+   return (
+     <div className="space-y-8">
++      {/* sponsored banners — admin-managed, sit above everything on Discover */}
++      <AdBannerCarousel />
+       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+         <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-black">Discover</h1>
+         <p className="mt-1 text-sm text-black/55 md:text-base">
+diff --git a/src/lib/api-helpers.ts b/src/lib/api-helpers.ts
+index f249644..daa2d31 100644
+--- a/src/lib/api-helpers.ts
++++ b/src/lib/api-helpers.ts
+@@ -29,12 +29,12 @@ export function isHttpUrl(u: string) {
+ 
+ /* ---------------- image uploads ---------------- */
+ 
+-export const UPLOAD_KINDS = ["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon"] as const;
++export const UPLOAD_KINDS = ["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon", "ad-banner"] as const;
+ export type UploadKind = (typeof UPLOAD_KINDS)[number];
+ 
+ /** Which roles may upload which kind of image. Design assets are admin-only. */
+ export function canUploadKind(role: string, kind: string): boolean {
+-  if (kind === "background" || kind === "icon" || kind === "brand-logo") return role === "ADMIN";
++  if (kind === "background" || kind === "icon" || kind === "brand-logo" || kind === "ad-banner") return role === "ADMIN";
+   return role === "PUBLISHER" || role === "ADMIN"; // magazine-logo, edition, company-logo
+ }
+ 
+diff --git a/src/lib/settingsClient.ts b/src/lib/settingsClient.ts
+index 92ec37e..1f04fc2 100644
+--- a/src/lib/settingsClient.ts
++++ b/src/lib/settingsClient.ts
+@@ -20,6 +20,8 @@ export const SETTING_KEYS = [
+   "background_parallax",
+   "background_opacity",
+   "app_icon_id",
++  "ads_radius",
++  "ads_interval",
+ ] as const;
+ 
+ export type SettingsKey = (typeof SETTING_KEYS)[number];
+@@ -46,6 +48,9 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
+   background_parallax: "off",
+   background_opacity: "0.10",
+   app_icon_id: "",
++  // Ad banner carousel: corner radius in px and seconds per slide.
++  ads_radius: "16",
++  ads_interval: "5",
+ };
+ 
+ /** Splash logo width in px. Accepts a plain number ("240") or the legacy
+@@ -58,3 +63,17 @@ export function splashLogoPx(size: string | undefined): number {
+   if (size === "large") return 240;
+   return 160; // "medium" and any legacy fallback
+ }
++
++/** Ad banner corner radius in px (0–64). */
++export function adsRadiusPx(size: string | undefined): number {
++  const n = Number(size);
++  if (!Number.isFinite(n) || n < 0) return 16;
++  return Math.min(Math.round(n), 64);
++}
++
++/** Seconds each banner stays on screen before sliding to the next (2–60). */
++export function adsIntervalSec(value: string | undefined): number {
++  const n = Number(value);
++  if (!Number.isFinite(n)) return 5;
++  return Math.min(Math.max(Math.round(n), 2), 60);
++}

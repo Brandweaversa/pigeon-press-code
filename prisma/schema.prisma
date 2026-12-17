@@ -108,14 +108,16 @@ model Notification {
 }
 
 model Image {
-  id        String   @id @default(cuid())
-  kind      String // cover | logo | background | icon | edition
+  id        String     @id @default(cuid())
+  kind      String     // cover | logo | background | icon | edition | ad-banner
   mime      String
   size      Int
   width     Int?
   height    Int?
   data      Bytes
-  createdAt DateTime @default(now())
+  createdAt DateTime   @default(now())
+
+  adBanners AdBanner[]
 }
 
 model Setting {
@@ -128,4 +130,19 @@ model Page {
   title     String
   content   String   @db.Text
   updatedAt DateTime @updatedAt
+}
+
+/** Sponsored banners managed by the admin; shown in a rotating carousel
+ *  above the Discover feed. */
+model AdBanner {
+  id        String   @id @default(cuid())
+  title     String
+  imageId   String
+  image     Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  linkUrl   String?  @db.Text
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) // carousel order, managed by the admin
+  createdAt DateTime @default(now())
+
+  @@index([active, sortOrder])
 }

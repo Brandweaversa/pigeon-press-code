@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     const file = form.get("file");
     const kind = String(form.get("kind") || "");
     if (!(file instanceof File)) return bad("No file received.");
-    if (!["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon"].includes(kind))
+    if (!["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon", "ad-banner"].includes(kind))
       return bad("Unknown image kind.");
     if (!user || !canUploadKind(user.role, kind))
       return bad("You do not have permission to upload that kind of image.", 403);

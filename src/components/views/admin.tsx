@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search } from "lucide-react";
+import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown } from "lucide-react";
 import { api, post, put, patch, del } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { imgSrc, SectionTitle, EmptyState, fmtDate } from "@/components/shared";
@@ -16,6 +16,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Slider } from "@/components/ui/slider";
+import { UploadButton } from "@/components/upload-button";
+import { useLiveSettings } from "@/components/use-live-settings";
+import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
 import { DesignConsole } from "@/components/views/admin-design";
 
 type Queue = {
@@ -32,6 +37,10 @@ type PageRow = { slug: string; title: string; content: string; updatedAt: string
 type AdminNotif = {
   id: string; title: string; body: string; read: boolean; createdAt: string;
   user: { name: string; email: string; role: string };
+};
+type AdRow = {
+  id: string; title: string; imageId: string; linkUrl: string | null;
+  active: boolean; sortOrder: number; createdAt: string;
 };
 
 type Overview = {
@@ -191,6 +200,7 @@ export function AdminView() {
           <NavTrigger value="readers" icon={<Users />}><span className="truncate">Readers</span></NavTrigger>
           <NavTrigger value="accounts" icon={<UserCog />}><span className="truncate">Accounts</span></NavTrigger>
           <NavTrigger value="categories" icon={<Tags />}><span className="truncate">Categories</span></NavTrigger>
+          <NavTrigger value="ads" icon={<Megaphone />}><span className="truncate">Ads</span></NavTrigger>
           <NavTrigger value="notifications" icon={<BellPlus />}><span className="truncate">Notifications</span></NavTrigger>
           <NavTrigger value="design" icon={<Settings2 />}><span className="truncate">Design</span></NavTrigger>
           <NavTrigger value="pages" icon={<FileText />}><span className="truncate">Legal pages</span></NavTrigger>
@@ -499,6 +509,11 @@ export function AdminView() {
           <CategoriesAdmin cats={cats || []} />
         </TabsContent>
 
+        {/* ------- ads: publish and manage sponsored banners ------- */}
+        <TabsContent value="ads">
+          <AdsAdmin />
+        </TabsContent>
+
         {/* ------- notifications: compose + send to users ------- */}
         <TabsContent value="notifications">
           <NotificationsAdmin accounts={ov?.accounts ?? []} />
@@ -569,6 +584,276 @@ function RejectDialog({
           >
             Reject
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Publish and manage the sponsored banners that rotate above Discover. */
+function AdsAdmin() {
+  const qc = useQueryClient();
+  const settings = useLiveSettings();
+  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads") });
+
+  const [title, setTitle] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [pendingImage, setPendingImage] = useState<{ id: string; url: string } | null>(null);
+  // null = the admin has not touched the slider yet — show the live server value
+  const [radius, setRadius] = useState<number | null>(null);
+  const [intervalSec, setIntervalSec] = useState<number | null>(null);
+  const [editing, setEditing] = useState<AdRow | null>(null);
+  const [confirmDel, setConfirmDel] = useState<AdRow | null>(null);
+
+  const radiusVal = radius ?? adsRadiusPx(settings?.ads_radius);
+  const intervalVal = intervalSec ?? adsIntervalSec(settings?.ads_interval);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-ads"] });
+    qc.invalidateQueries({ queryKey: ["ads"] });
+  };
+
+  const create = useMutation({
+    mutationFn: () =>
+      withBusy("Publishing banner…", () =>
+        post("/api/admin/ads", { title: title.trim(), imageId: pendingImage!.id, linkUrl: linkUrl.trim() })
+      ),
+    onSuccess: () => {
+      toast.success("Banner published — it now rotates above Discover.");
+      setTitle("");
+      setLinkUrl("");
+      setPendingImage(null);
+      invalidate();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const update = useMutation({
+    mutationFn: (b: { id: string; data: Record<string, unknown> }) =>
+      withBusy("Saving…", () => patch("/api/admin/ads/" + b.id, b.data)),
+    onSuccess: () => invalidate(),
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => withBusy("Deleting banner…", () => del("/api/admin/ads/" + id)),
+    onSuccess: () => {
+      toast.success("Banner deleted.");
+      setConfirmDel(null);
+      invalidate();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const saveDisplay = useMutation({
+    mutationFn: () =>
+      withBusy("Saving…", () => put("/api/settings", { ads_radius: String(radiusVal), ads_interval: String(intervalVal) })),
+    onSuccess: () => {
+      toast.success("Display settings saved — the carousel updates immediately.");
+      qc.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  // Reorder by swapping sortOrder with the neighbour above/below.
+  const move = (b: AdRow, dir: -1 | 1) => {
+    const list = ads ?? [];
+    const i = list.findIndex((x) => x.id === b.id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    update.mutate({ id: b.id, data: { sortOrder: list[j].sortOrder } });
+    update.mutate({ id: list[j].id, data: { sortOrder: b.sortOrder } });
+  };
+
+  const canPublish = title.trim().length > 0 && !!pendingImage;
+
+  return (
+    <div className="space-y-4">
+      {/* publish a new banner */}
+      <div className="space-y-3 rounded-2xl bg-white/85 p-4 ring-1 ring-black/5">
+        <p className="font-bold text-black">New banner</p>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="grid h-[110px] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-black/20 bg-muted/40 sm:w-[190px]">
+            {pendingImage ? (
+              <img src={pendingImage.url} alt="Banner preview" className="h-full w-full object-cover" />
+            ) : (
+              <UploadButton kind="ad-banner" label="Upload image" onUploaded={setPendingImage} />
+            )}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={120}
+              placeholder="Banner title (internal, also the image alt text)"
+              className="bg-white"
+              aria-label="Banner title"
+            />
+            <Input
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="Click-through link — optional, e.g. https://example.com/promo"
+              className="bg-white"
+              aria-label="Banner link URL"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingImage && (
+                <Button size="sm" variant="ghost" onClick={() => setPendingImage(null)}>
+                  Replace image
+                </Button>
+              )}
+              <Button size="sm" className="gap-1.5" disabled={!canPublish || create.isPending} onClick={() => create.mutate()}>
+                <Megaphone className="h-4 w-4" /> Publish banner
+              </Button>
+              <span className="text-xs text-black/45">PNG, JPG or WebP · up to 2 MB</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* carousel display settings */}
+      <div className="space-y-3 rounded-2xl bg-white/85 p-4 ring-1 ring-black/5">
+        <p className="font-bold text-black">Carousel display</p>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label className="text-xs text-black/60">Rounded corners — {radiusVal} px</Label>
+            <Slider
+              value={[radiusVal]}
+              min={0}
+              max={64}
+              step={1}
+              onValueChange={(v) => setRadius(v[0])}
+              aria-label="Banner corner radius in pixels"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-black/60">Seconds per slide — {intervalVal} s</Label>
+            <Slider
+              value={[intervalVal]}
+              min={2}
+              max={60}
+              step={1}
+              onValueChange={(v) => setIntervalSec(v[0])}
+              aria-label="Seconds each banner stays on screen"
+            />
+          </div>
+        </div>
+        <Button size="sm" disabled={saveDisplay.isPending} onClick={() => saveDisplay.mutate()}>
+          Save display settings
+        </Button>
+        <p className="text-xs text-black/45">
+          Banners rotate in an infinite loop with a slide transition — they pause while a visitor hovers, focuses or swipes.
+        </p>
+      </div>
+
+      {/* manage existing banners */}
+      <div className="space-y-2">
+        <p className="font-bold text-black">Published banners {ads && ads.length > 0 ? `(${ads.length})` : ""}</p>
+        {!ads || ads.length === 0 ? (
+          <p className="text-sm text-black/50">No banners yet — publish one above and it appears above Discover immediately.</p>
+        ) : (
+          <ul className="space-y-2">
+            {ads.map((b, i) => (
+              <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-white/85 p-3 ring-1 ring-black/5">
+                <div className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
+                  <img src={imgSrc(b.imageId)} alt="" className="h-full w-full object-cover" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-black">{b.title}</p>
+                  <p className="truncate text-xs text-black/50">
+                    {b.linkUrl ? b.linkUrl.replace(/^https?:\/\//, "") : "No link"} · #{i + 1} in rotation
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} earlier`} disabled={i === 0} onClick={() => move(b, -1)}>
+                    <ChevronUp className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} later`} disabled={i === (ads?.length ?? 1) - 1} onClick={() => move(b, 1)}>
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${b.title}`} onClick={() => setEditing(b)}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-black/40 hover:text-red-600" aria-label={`Delete ${b.title}`} onClick={() => setConfirmDel(b)}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-black/45">{b.active ? "Live" : "Hidden"}</span>
+                  <Switch
+                    checked={b.active}
+                    onCheckedChange={(v) => {
+                      update.mutate({ id: b.id, data: { active: v } });
+                      toast.success(v ? "Banner is live." : "Banner hidden from readers.");
+                    }}
+                    aria-label={`Toggle ${b.title}`}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <EditAdDialog banner={editing} onClose={() => setEditing(null)} />
+      <ConfirmDialog
+        target={confirmDel ? { title: `Delete “${confirmDel.title}”?`, body: "The banner is removed from the carousel immediately. Its image is deleted too.", run: () => remove.mutate(confirmDel.id) } : null}
+        onClose={() => setConfirmDel(null)}
+      />
+    </div>
+  );
+}
+
+function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [title, setTitle] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [imageId, setImageId] = useState<string | null>(null);
+  const t = title ?? banner?.title ?? "";
+  const l = linkUrl ?? banner?.linkUrl ?? "";
+  const img = imageId ?? banner?.imageId ?? "";
+
+  const save = useMutation({
+    mutationFn: () =>
+      withBusy("Saving…", () => {
+        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim() };
+        if (imageId) data.imageId = imageId;
+        return patch("/api/admin/ads/" + banner!.id, data);
+      }),
+    onSuccess: () => {
+      toast.success("Banner updated.");
+      qc.invalidateQueries({ queryKey: ["admin-ads"] });
+      qc.invalidateQueries({ queryKey: ["ads"] });
+      onClose();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  return (
+    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); } }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit banner</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Label className="text-xs text-black/60">Title</Label>
+            <Input value={t} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="bg-white" aria-label="Banner title" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs text-black/60">Link URL (optional)</Label>
+            <Input value={l} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…" className="bg-white" aria-label="Banner link URL" />
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
+              {img && <img src={imgSrc(img)} alt="" className="h-full w-full object-cover" />}
+            </div>
+            <UploadButton kind="ad-banner" label="Replace image" onUploaded={(r) => setImageId(r.id)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); }}>Cancel</Button>
+          <Button disabled={save.isPending || t.trim().length === 0} onClick={() => save.mutate()}>Save changes</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
