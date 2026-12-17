@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
 import { SETTING_KEYS, getSettings, type SettingsKey } from "@/lib/settings";
+import { csvIds } from "@/lib/settingsClient";
 
 /** GET /api/settings — public design settings (merged with defaults). */
 export async function GET() {
@@ -18,6 +19,28 @@ const PX_SIZES: Partial<Record<SettingsKey, [number, number]>> = {
   brand_slogan_size: [8, 32],
   ads_radius: [0, 64],
   ads_interval: [2, 60],
+};
+// Curation settings that are plain bounded integers. [min, max]
+const COUNT_SIZES: Partial<Record<SettingsKey, [number, number]>> = {
+  discover_limit: [1, 100],
+  discover_max_age_days: [0, 365],
+  magazines_limit: [1, 200],
+};
+// Curation settings with a fixed set of allowed values.
+const CURATION_ENUMS: Partial<Record<SettingsKey, string[]>> = {
+  discover_order: ["newest", "manual"],
+  magazines_sort: ["featured", "newest", "alpha", "manual"],
+};
+// Curation settings stored as comma-separated id lists — each id must exist
+// in the given table, so the admin console can never save dangling ids.
+const ID_LISTS: Partial<Record<SettingsKey, "edition" | "magazine" | "category" | "publisher">> = {
+  discover_pinned_ids: "edition",
+  discover_rank_ids: "edition",
+  discover_category_ids: "category",
+  discover_publisher_ids: "publisher",
+  magazines_hidden_ids: "magazine",
+  magazines_rank_ids: "magazine",
+  magazines_category_ids: "category",
 };
 const isPx = (val: string, [min, max]: [number, number]) =>
   !isNaN(Number(val)) && Number(val) >= min && Number(val) <= max && Number.isInteger(Number(val));
@@ -47,6 +70,31 @@ export async function PUT(req: NextRequest) {
       return bad("Unknown font.");
     if (key === "background_opacity" && val && (isNaN(Number(val)) || Number(val) < 0 || Number(val) > 1))
       return bad("Opacity must be a number between 0 and 1.");
+    // ---- content curation validation ----
+    if (val && key in COUNT_SIZES) {
+      const [min, max] = COUNT_SIZES[key]!;
+      if (!isPx(val, [min, max])) return bad(`Invalid value for ${key} — use a whole number between ${min} and ${max}.`);
+    }
+    if (val && key in CURATION_ENUMS && !CURATION_ENUMS[key]!.includes(val)) return bad(`Invalid value for ${key}.`);
+    if (key in ID_LISTS) {
+      const ids = val ? csvIds(val) : [];
+      if (ids.length > 300) return bad(`${key} is too long — at most 300 entries.`);
+      if (ids.length) {
+        const table = ID_LISTS[key]!;
+        const found = await (table === "edition"
+          ? db.edition.findMany({ where: { id: { in: ids } }, select: { id: true } })
+          : table === "magazine"
+            ? db.magazine.findMany({ where: { id: { in: ids } }, select: { id: true } })
+            : table === "category"
+              ? db.category.findMany({ where: { id: { in: ids } }, select: { id: true } })
+              : db.publisher.findMany({ where: { id: { in: ids } }, select: { id: true } }));
+        const known = new Set(found.map((r) => r.id));
+        const missing = ids.filter((id) => !known.has(id));
+        if (missing.length) return bad(`${key} contains unknown ids (missing: ${missing.slice(0, 3).join(", ")}).`);
+      }
+      updates.push([key, ids.join(",")]);
+      continue;
+    }
     updates.push([key, val]);
   }
   if (!updates.length) return bad("No valid settings provided.");

@@ -22,6 +22,34 @@ export const SETTING_KEYS = [
   "app_icon_id",
   "ads_radius",
   "ads_interval",
+  // ---- content curation: Discover feed ---------------------------------
+  // How many editions the feed shows (1–100).
+  "discover_limit",
+  // "newest" = newest-first, "manual" = admin-curated order (discover_rank_ids).
+  "discover_order",
+  // Hide editions published more than N days ago (0 = show all).
+  "discover_max_age_days",
+  // CSV of category ids the feed is restricted to (empty = every category).
+  "discover_category_ids",
+  // CSV of publisher ids the feed is restricted to (empty = every publisher).
+  "discover_publisher_ids",
+  // CSV of edition ids pinned to the top of the feed, in pin order. Pinned
+  // editions float above everything else and ignore the filters / age limit.
+  "discover_pinned_ids",
+  // CSV of edition ids in curated display order (used when order = "manual").
+  "discover_rank_ids",
+  // ---- content curation: Magazines catalogue ---------------------------
+  // "featured" | "newest" | "alpha" | "manual" (magazines_rank_ids).
+  "magazines_sort",
+  // How many magazines the public catalogue shows (1–200).
+  "magazines_limit",
+  // CSV of category ids the catalogue is restricted to (empty = every category).
+  "magazines_category_ids",
+  // CSV of magazine ids hidden from the public catalogue and Discover feed
+  // (deep links to a hidden magazine still work — it is unlisted, not deleted).
+  "magazines_hidden_ids",
+  // CSV of magazine ids in curated display order (used when sort = "manual").
+  "magazines_rank_ids",
 ] as const;
 
 export type SettingsKey = (typeof SETTING_KEYS)[number];
@@ -51,6 +79,20 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   // Ad banner carousel: corner radius in px and seconds per slide.
   ads_radius: "16",
   ads_interval: "5",
+  // Content curation defaults — identical to the behaviour before curation
+  // existed, so nothing changes until an admin touches these.
+  discover_limit: "60",
+  discover_order: "newest",
+  discover_max_age_days: "0",
+  discover_category_ids: "",
+  discover_publisher_ids: "",
+  discover_pinned_ids: "",
+  discover_rank_ids: "",
+  magazines_sort: "featured",
+  magazines_limit: "200",
+  magazines_category_ids: "",
+  magazines_hidden_ids: "",
+  magazines_rank_ids: "",
 };
 
 /** Splash logo width in px. Accepts a plain number ("240") or the legacy
@@ -76,4 +118,24 @@ export function adsIntervalSec(value: string | undefined): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return 5;
   return Math.min(Math.max(Math.round(n), 2), 60);
+}
+
+/** Parse a comma-separated id list setting ("id1,id2") into a clean, unique
+ *  array. Tolerant of stray spaces and trailing commas; empty string → []. */
+export function csvIds(value: string | undefined | null): string[] {
+  if (!value) return [];
+  const out: string[] = [];
+  for (const part of value.split(",")) {
+    const id = part.trim();
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Parse a bounded integer setting, falling back to `fallback` when missing,
+ *  malformed or out of range. */
+export function intInRange(value: string | undefined | null, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(Math.round(n), min), max);
 }

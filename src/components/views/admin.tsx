@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown } from "lucide-react";
+import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown, Newspaper } from "lucide-react";
 import { api, post, put, patch, del } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { imgSrc, SectionTitle, EmptyState, fmtDate } from "@/components/shared";
@@ -22,6 +22,7 @@ import { UploadButton } from "@/components/upload-button";
 import { useLiveSettings } from "@/components/use-live-settings";
 import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
 import { DesignConsole } from "@/components/views/admin-design";
+import { CurationConsole } from "@/components/views/admin-curation";
 
 type Queue = {
   publishers: { id: string; companyName: string; contactEmail: string; about?: string | null; logoImageId?: string | null; email: string; createdAt: string }[];
@@ -200,6 +201,7 @@ export function AdminView() {
           <NavTrigger value="readers" icon={<Users />}><span className="truncate">Readers</span></NavTrigger>
           <NavTrigger value="accounts" icon={<UserCog />}><span className="truncate">Accounts</span></NavTrigger>
           <NavTrigger value="categories" icon={<Tags />}><span className="truncate">Categories</span></NavTrigger>
+          <NavTrigger value="content" icon={<Newspaper />}><span className="truncate">Content curation</span></NavTrigger>
           <NavTrigger value="ads" icon={<Megaphone />}><span className="truncate">Ads</span></NavTrigger>
           <NavTrigger value="notifications" icon={<BellPlus />}><span className="truncate">Notifications</span></NavTrigger>
           <NavTrigger value="design" icon={<Settings2 />}><span className="truncate">Design</span></NavTrigger>
@@ -507,6 +509,14 @@ export function AdminView() {
         {/* ------- categories ------- */}
         <TabsContent value="categories">
           <CategoriesAdmin cats={cats || []} />
+        </TabsContent>
+
+        {/* ------- content curation: Discover feed + magazines catalogue ------- */}
+        <TabsContent value="content" className="space-y-4">
+          <p className="text-sm text-black/55">
+            Shape what readers see: the Discover feed and the public Magazines catalogue. Changes save instantly and apply to everyone on their next visit.
+          </p>
+          <CurationConsole />
         </TabsContent>
 
         {/* ------- ads: publish and manage sponsored banners ------- */}

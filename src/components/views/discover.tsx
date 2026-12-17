@@ -5,21 +5,35 @@ import { useState } from "react";
 import { Search, Sparkles, Newspaper } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/store";
+import { useLiveSettings } from "@/components/use-live-settings";
+import { csvIds } from "@/lib/settingsClient";
 import { EditionCard, EditionSkeleton, SectionTitle, EmptyState, type EditionCardData } from "@/components/shared";
 import { AdBannerCarousel } from "@/components/ad-banner-carousel";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 
 type FeedEdition = EditionCardData;
+type Cat = { id: string; name: string; slug: string; magazines: number };
 
 export function DiscoverView() {
   const push = useApp((s) => s.push);
+  const settings = useLiveSettings();
   const [q, setQ] = useState("");
+  const [catId, setCatId] = useState("");
 
   const { data: latest, isLoading } = useQuery({
-    queryKey: ["editions", "latest", q],
-    queryFn: () => api<FeedEdition[]>(`/api/editions?q=${encodeURIComponent(q)}`),
+    queryKey: ["editions", "latest", q, catId],
+    queryFn: () =>
+      api<FeedEdition[]>(`/api/editions?q=${encodeURIComponent(q)}${catId ? `&categoryId=${catId}` : ""}`),
   });
+
+  // category chips for the reader, narrowed to the admin's allowed set when
+  // the feed is restricted to specific categories
+  const { data: allCats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories") });
+  const allowedCats = csvIds(settings?.discover_category_ids);
+  const cats = (allCats || []).filter((c) => !allowedCats.length || allowedCats.includes(c.id));
+  const curated = settings?.discover_order === "manual";
 
   return (
     <div className="space-y-8">
@@ -28,7 +42,9 @@ export function DiscoverView() {
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
         <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-black">Discover</h1>
         <p className="mt-1 text-sm text-black/55 md:text-base">
-          The latest editions from every publisher on the newsstand — tap one to start reading.
+          {curated
+            ? "A hand-picked selection by our editors — tap one to start reading."
+            : "The latest editions from every publisher on the newsstand — tap one to start reading."}
         </p>
         <div className="mt-4 relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-black/40" />
@@ -42,8 +58,49 @@ export function DiscoverView() {
         </div>
       </motion.div>
 
+      {/* category filter chips */}
+      {cats.length > 0 && (
+        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          <button
+            onClick={() => setCatId("")}
+            className={cn(
+              "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 ring-inset transition",
+              !catId ? "bg-primary text-primary-foreground ring-primary" : "bg-white/80 text-black/70 ring-black/10 hover:bg-white"
+            )}
+          >
+            All categories
+          </button>
+          {cats.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setCatId(c.id === catId ? "" : c.id)}
+              className={cn(
+                "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 ring-inset transition",
+                catId === c.id
+                  ? "bg-primary text-primary-foreground ring-primary"
+                  : "bg-white/80 text-black/70 ring-black/10 hover:bg-white"
+              )}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       <section>
-        <SectionTitle sub={q ? "Matching editions, newest first" : "Fresh off the press, newest first"}>
+        <SectionTitle
+          sub={
+            q
+              ? "Matching editions, newest first"
+              : curated
+                ? catId
+                  ? "Curated picks in this category"
+                  : "Curated picks from the newsstand"
+                : catId
+                  ? "Latest editions in this category"
+                  : "Fresh off the press, newest first"
+          }
+        >
           {q ? (
             `Results for “${q}”`
           ) : (
@@ -62,7 +119,7 @@ export function DiscoverView() {
           <EmptyState
             icon={<Newspaper className="h-6 w-6" />}
             title="No editions found"
-            hint={q ? "Try a different search." : "Publishers are setting up their shelves — check back soon."}
+            hint={q || catId ? "Try a different search or category." : "Publishers are setting up their shelves — check back soon."}
           />
         ) : (
           <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
