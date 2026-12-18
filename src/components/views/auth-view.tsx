@@ -19,7 +19,7 @@ import { imgSrc } from "@/components/shared";
 
 export function AuthView() {
   const { data: session } = useSession();
-  const push = useApp((s) => s.push);
+  const replace = useApp((s) => s.replace);
   const qc = useQueryClient();
   const [mode, setMode] = useState<"signin" | "register">("signin");
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,9 @@ export function AuthView() {
 
   const afterAuth = () => {
     qc.clear();
-    push({ name: "discover" });
+    // Swap the auth screen for Discover rather than pushing, so the phone
+    // back button never returns to the sign-in form once signed in.
+    replace({ name: "discover" });
   };
 
   const doSignIn = async (e: React.FormEvent) => {

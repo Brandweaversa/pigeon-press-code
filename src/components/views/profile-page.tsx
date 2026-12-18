@@ -62,7 +62,7 @@ export function ProfileView() {
       <div className="rounded-3xl bg-white/85 p-3 ring-1 ring-black/5">
         {user.role === "PUBLISHER" && (
           <button
-            onClick={() => replace({ name: "publisher" })}
+            onClick={() => push({ name: "publisher" })}
             className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
           >
             <BookOpenText className="h-5 w-5 text-primary" />
@@ -71,7 +71,7 @@ export function ProfileView() {
         )}
         {user.role === "ADMIN" && (
           <button
-            onClick={() => replace({ name: "admin" })}
+            onClick={() => push({ name: "admin" })}
             className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
           >
             <ShieldCheck className="h-5 w-5 text-primary" />

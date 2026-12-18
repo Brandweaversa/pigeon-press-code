@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Compass, LibraryBig, Bookmark, Bell, UserRound, BookOpenText, ShieldCheck, X, ChevronLeft } from "lucide-react";
 import { api } from "@/lib/api";
-import { useApp, type ViewName } from "@/lib/store";
+import { useApp, type NavState, type ViewName } from "@/lib/store";
 import { useLiveSettings } from "@/components/use-live-settings";
 import { splashLogoPx } from "@/lib/settingsClient";
 import { imgSrc } from "@/components/shared";
@@ -30,7 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession();
   const user = session?.user as SessionUser | undefined;
   const settings = useLiveSettings();
-  const { current, stack, back, replace, push, reader, closeReader } = useApp();
+  const { current, stack, back, push, reader, closeReader } = useApp();
   const [splash, setSplash] = useState(true);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [swipeAnimating, setSwipeAnimating] = useState(false);
@@ -44,6 +44,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => () => {
     if (swipeTimer.current) clearTimeout(swipeTimer.current);
+  }, []);
+
+  // Mirror of the in-app screen stack inside browser history: every push/
+  // replace records a history entry, so the phone / browser back button pops
+  // one screen at a time. Only once the stack is back at its first screen is
+  // the history exhausted and the hardware back keeps its default behaviour
+  // (which closes a standalone PWA — exactly what we want on Discover).
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      useApp.getState().handlePop((event.state ?? null) as NavState | null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   // Keep the header from covering content: never restore a stale scroll
@@ -71,7 +84,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const backLabel =
     current.name === "magazine" ? "Magazine" : current.name === "edition" ? "Edition" : current.params?.title || "Page";
 
-  const go = (name: (typeof TABS)[number]["name"]) => replace({ name });
+  // Tabs and header shortcuts are part of the back history too, so the phone
+  // back button returns to the previously visited screen before leaving the app.
+  const go = (name: (typeof TABS)[number]["name"]) => push({ name });
 
   const resetSwipe = () => {
     setSwipeAnimating(true);
