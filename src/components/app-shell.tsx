@@ -305,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="mx-auto flex w-full max-w-6xl flex-1 overflow-x-hidden">
         {/* desktop rail (mac style) */}
-        <nav className="sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 md:flex md:flex-col items-center gap-1 py-4 pl-2 pr-2" aria-label="Main">
+        <nav className="sticky top-14 z-10 hidden h-[calc(100vh-3.5rem)] shrink-0 md:flex md:flex-col items-center gap-1 py-4 pl-2 pr-2" aria-label="Main">
           {visible.map((t) => {
             const active = current.name === t.name;
             const Icon = t.icon;
