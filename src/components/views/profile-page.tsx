@@ -18,8 +18,9 @@ export function ProfileView() {
   const qc = useQueryClient();
   const user = session?.user as { id?: string; name?: string; email?: string; role?: string } | undefined;
 
-  const { data: terms } = useQuery({ queryKey: ["page", "terms"], queryFn: () => api<PageData>("/api/pages/terms") });
-  const { data: privacy } = useQuery({ queryKey: ["page", "privacy"], queryFn: () => api<PageData>("/api/pages/privacy") });
+  // Legal pages barely change — keep them warm for 5 minutes.
+  const { data: terms } = useQuery({ queryKey: ["page", "terms"], queryFn: () => api<PageData>("/api/pages/terms"), staleTime: 300_000 });
+  const { data: privacy } = useQuery({ queryKey: ["page", "privacy"], queryFn: () => api<PageData>("/api/pages/privacy"), staleTime: 300_000 });
 
   if (!user) {
     return (
@@ -114,6 +115,7 @@ export function StaticPageView({ slug, title }: { slug: string; title?: string }
   const { data: page, isLoading } = useQuery({
     queryKey: ["page", slug],
     queryFn: () => api<PageData & { content: string }>(`/api/pages/${slug}`),
+    staleTime: 300_000,
   });
 
   if (isLoading) return <div className="h-64 animate-pulse rounded-2xl bg-muted" />;

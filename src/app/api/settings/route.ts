@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
-import { SETTING_KEYS, getSettings, type SettingsKey } from "@/lib/settings";
+import { SETTING_KEYS, getSettings, invalidateSettingsCache, type SettingsKey } from "@/lib/settings";
 import { csvIds } from "@/lib/settingsClient";
 
 /** GET /api/settings — public design settings (merged with defaults). */
@@ -102,5 +102,8 @@ export async function PUT(req: NextRequest) {
   for (const [key, value] of updates) {
     await db.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
   }
+  // Drop the read cache so this response — and every later read — reflects
+  // the admin's change immediately instead of within the TTL window.
+  invalidateSettingsCache();
   return ok(await getSettings());
 }

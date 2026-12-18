@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Search, Sparkles, Newspaper } from "lucide-react";
 import { api } from "@/lib/api";
@@ -22,15 +22,20 @@ export function DiscoverView() {
   const [q, setQ] = useState("");
   const [catId, setCatId] = useState("");
 
+  // Feed is admin-curated and changes rarely: keep each variant warm for a
+  // minute and show the previous list while a search / chip filter refetches
+  // instead of flashing a spinner.
   const { data: latest, isLoading } = useQuery({
     queryKey: ["editions", "latest", q, catId],
     queryFn: () =>
       api<FeedEdition[]>(`/api/editions?q=${encodeURIComponent(q)}${catId ? `&categoryId=${catId}` : ""}`),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 
   // category chips for the reader, narrowed to the admin's allowed set when
   // the feed is restricted to specific categories
-  const { data: allCats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories") });
+  const { data: allCats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories"), staleTime: 300_000 });
   const allowedCats = csvIds(settings?.discover_category_ids);
   const cats = (allCats || []).filter((c) => !allowedCats.length || allowedCats.includes(c.id));
   const curated = settings?.discover_order === "manual";

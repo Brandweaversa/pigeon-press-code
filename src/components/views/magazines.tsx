@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { LibraryBig, Search } from "lucide-react";
 import { api } from "@/lib/api";
@@ -16,13 +16,17 @@ export function MagazinesView() {
   const [q, setQ] = useState("");
   const [catId, setCatId] = useState("");
 
+  // Catalogue mirrors the Discover feed tuning: warm for a minute, and keep
+  // showing the current list while a search / chip filter refetch runs.
   const { data: mags, isLoading } = useQuery({
     queryKey: ["magazines", "catalogue", q, catId],
     queryFn: () =>
       api<MagazineCardData[]>(`/api/magazines?q=${encodeURIComponent(q)}${catId ? `&categoryId=${catId}` : ""}`),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 
-  const { data: cats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories") });
+  const { data: cats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories"), staleTime: 300_000 });
 
   return (
     <div className="space-y-6">

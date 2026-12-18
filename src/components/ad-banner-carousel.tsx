@@ -19,7 +19,9 @@ const SLIDE_MS = 500;
  *  when there are no active banners. */
 export function AdBannerCarousel() {
   const settings = useLiveSettings();
-  const { data } = useQuery({ queryKey: ["ads"], queryFn: () => api<Ad[]>("/api/ads") });
+  // Banners are admin-managed; a short warm window avoids refetching the
+  // carousel on every view change.
+  const { data } = useQuery({ queryKey: ["ads"], queryFn: () => api<Ad[]>("/api/ads"), staleTime: 60_000 });
   const banners = data ?? [];
   const count = banners.length;
 

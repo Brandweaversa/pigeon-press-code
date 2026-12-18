@@ -11,7 +11,7 @@ export function useLiveSettings() {
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<Record<SettingsKey, string>>("/api/settings"),
-    staleTime: 10_000,
+    staleTime: 30_000,
   });
 
   useEffect(() => {
