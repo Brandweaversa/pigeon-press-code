@@ -115,8 +115,8 @@ export function DiscoverView() {
           )}
         </SectionTitle>
         {isLoading ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, i) => (
               <EditionSkeleton key={i} />
             ))}
           </div>
@@ -127,7 +127,7 @@ export function DiscoverView() {
             hint={q || catId ? "Try a different search or category." : "Publishers are setting up their shelves — check back soon."}
           />
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
             {(latest || []).map((ed, i) => (
               <EditionCard
                 key={ed.id}
