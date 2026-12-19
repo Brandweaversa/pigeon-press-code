@@ -8,12 +8,34 @@ import { withBusy } from "@/lib/busy";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+const MB = 1024 * 1024;
+const ALLOWED_MIMES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Reads an image's pixel dimensions in the browser (null if it cannot be decoded). */
+function imageDimensions(file: File): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
 /** Uploads an image to /api/images and reports the new image id.
- *  Enforces the 2MB limit client-side. */
+ *  Enforces the size / type / shape rules client-side; the API re-checks them. */
 export function UploadButton({
   kind,
   label = "Upload image",
   accept = "image/png,image/jpeg,image/webp",
+  maxBytes = 2 * MB,
+  square = false,
   onUploaded,
   className,
   variant = "outline",
@@ -21,6 +43,10 @@ export function UploadButton({
   kind: string;
   label?: string;
   accept?: string;
+  /** Size limit in bytes (default 2 MB). Logos and edition thumbnails use 1 MB. */
+  maxBytes?: number;
+  /** Require a square (1:1) image — used for publisher and magazine logos. */
+  square?: boolean;
   onUploaded: (r: { id: string; url: string }) => void;
   className?: string;
   variant?: "outline" | "default" | "secondary";
@@ -30,9 +56,23 @@ export function UploadButton({
 
   const pick = async (file?: File) => {
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("That image is over 2 MB — please choose a smaller file.");
+    if (!ALLOWED_MIMES.includes(file.type)) {
+      toast.error("Only PNG, JPG or WebP images are allowed.");
       return;
+    }
+    if (file.size > maxBytes) {
+      const maxMb = Math.round((maxBytes / MB) * 10) / 10;
+      toast.error(`That image is over ${maxMb} MB — please choose a smaller file.`);
+      return;
+    }
+    if (square) {
+      const dims = await imageDimensions(file);
+      if (dims && dims.width !== dims.height) {
+        toast.error(
+          `Logos must be square (1:1) — that image is ${dims.width}×${dims.height}. Please crop it to a square and try again.`
+        );
+        return;
+      }
     }
     setBusy(true);
     try {

@@ -306,9 +306,9 @@ function PublisherSetup({ open, onClose }: { open: boolean; onClose: () => void 
             <Textarea value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Short bio — what do you publish?" className="bg-white min-h-[72px]" />
           </div>
           <div className="space-y-1.5">
-            <Label>Logo (transparent PNG, max 2 MB)</Label>
+            <Label>Logo (square, PNG / JPG / WebP, max 1 MB)</Label>
             <div className="flex items-center gap-3">
-              <UploadButton kind="company-logo" accept="image/png" label={logoId ? "Replace logo" : "Upload logo"} onUploaded={(r) => setLogoId(r.id)} />
+              <UploadButton kind="company-logo" square maxBytes={1024 * 1024} label={logoId ? "Replace logo" : "Upload logo"} onUploaded={(r) => setLogoId(r.id)} />
               {logoId ? <img src={imgSrc(logoId)} alt="logo" className="h-10 w-10 object-contain" /> : null}
             </div>
           </div>
@@ -379,9 +379,9 @@ function CompanyDialog({ me, onClose, onSaved }: { me: Me; onClose: () => void; 
             <Textarea value={about} onChange={(e) => setAbout(e.target.value)} className="bg-white min-h-[80px]" />
           </div>
           <div className="space-y-1.5">
-            <Label>Logo (transparent PNG, max 2 MB) <span className="font-normal text-black/40">(required for approval)</span></Label>
+            <Label>Logo (square, PNG / JPG / WebP, max 1 MB) <span className="font-normal text-black/40">(required for approval)</span></Label>
             <div className="flex items-center gap-3">
-              <UploadButton kind="company-logo" accept="image/png" label={logoId ? "Replace logo" : "Upload logo"} onUploaded={(r) => setLogoId(r.id)} />
+              <UploadButton kind="company-logo" square maxBytes={1024 * 1024} label={logoId ? "Replace logo" : "Upload logo"} onUploaded={(r) => setLogoId(r.id)} />
               {logoId ? <img src={imgSrc(logoId)} alt="logo" className="h-10 w-10 object-contain" /> : null}
             </div>
           </div>
@@ -470,8 +470,8 @@ function MagazineDialog({
                 <div className="grid h-full place-items-center text-xs text-black/40">Logo preview</div>
               )}
             </div>
-            <UploadButton kind="magazine-logo" accept="image/png" label={logoId ? "Replace logo" : "Upload logo"} className="w-full" onUploaded={(r) => setLogoId(r.id)} />
-            <p className="text-[11px] leading-tight text-black/45">The brand readers will recognise. Transparent PNG works best, max 2 MB.</p>
+            <UploadButton kind="magazine-logo" square maxBytes={1024 * 1024} label={logoId ? "Replace logo" : "Upload logo"} className="w-full" onUploaded={(r) => setLogoId(r.id)} />
+            <p className="text-[11px] leading-tight text-black/45">The brand readers will recognise — square (1:1), PNG, JPG or WebP, max 1 MB.</p>
           </div>
           <div className="space-y-4">
             <div className="space-y-1.5">
@@ -774,8 +774,8 @@ function EditionDialog({
                 <div className="grid aspect-[3/4] place-items-center text-xs text-black/40">Thumbnail preview</div>
               )}
             </div>
-            <UploadButton kind="edition" label={thumbId ? "Replace thumbnail" : "Upload thumbnail"} className="w-full" onUploaded={(r) => setThumbId(r.id)} />
-            <p className="text-[11px] leading-tight text-black/45">The cover image readers see first — any shape works, shown full-width.</p>
+            <UploadButton kind="edition" maxBytes={1024 * 1024} label={thumbId ? "Replace thumbnail" : "Upload thumbnail"} className="w-full" onUploaded={(r) => setThumbId(r.id)} />
+            <p className="text-[11px] leading-tight text-black/45">The cover image readers see first — any shape works, shown full-width. PNG, JPG or WebP, max 1 MB.</p>
           </div>
 
           {/* fields */}

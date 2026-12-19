@@ -188,13 +188,14 @@ export function AuthView() {
                 <div className="flex items-center gap-3">
                   <UploadButton
                     kind="company-logo"
-                    accept="image/png"
-                    label={logoId ? "Replace logo" : "Logo (transparent PNG)"}
+                    square
+                    maxBytes={1024 * 1024}
+                    label={logoId ? "Replace logo" : "Upload logo"}
                     onUploaded={(r) => setLogoId(r.id)}
                   />
                   {logoId ? <img src={imgSrc(logoId)} alt="logo preview" className="h-10 w-10 object-contain" /> : null}
                 </div>
-                <p className="text-xs text-black/45">Transparent PNG, max 2 MB. Your registration is reviewed by the platform team.</p>
+                <p className="text-xs text-black/45">Square logo (1:1) — PNG, JPG or WebP, max 1 MB. Your registration is reviewed by the platform team.</p>
               </div>
             )}
 

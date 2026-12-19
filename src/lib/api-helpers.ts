@@ -64,12 +64,26 @@ export function sniffImage(buf: Uint8Array): ImgInfo {
     }
     return { mime: "image/jpeg", width: null, height: null };
   }
-  // WebP
+  // WebP (dims are parsed for all three variants so square logos can be validated server-side)
   if (buf.length > 30 && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) {
     // VP8X extended header
     if (buf[12] === 0x56 && buf[13] === 0x50 && buf[14] === 0x38 && buf[15] === 0x58) {
       const w = 1 + ((buf[24] | (buf[25] << 8) | (buf[26] << 16)) & 0xffffff);
       const h = 1 + ((buf[27] | (buf[28] << 8) | (buf[29] << 16)) & 0xffffff);
+      return { mime: "image/webp", width: w, height: h };
+    }
+    // VP8 (lossy): frame header after the 4-byte chunk size
+    if (buf[12] === 0x56 && buf[13] === 0x50 && buf[14] === 0x38 && buf[15] === 0x20) {
+      if (buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+        const w = (buf[26] | (buf[27] << 8)) & 0x3fff;
+        const h = (buf[28] | (buf[29] << 8)) & 0x3fff;
+        return { mime: "image/webp", width: w, height: h };
+      }
+    }
+    // VP8L (lossless): 0x2f signature then 14-bit width-1 / height-1
+    if (buf[12] === 0x56 && buf[13] === 0x50 && buf[14] === 0x38 && buf[15] === 0x4c && buf[20] === 0x2f) {
+      const w = 1 + (buf[21] | ((buf[22] & 0x3f) << 8));
+      const h = 1 + ((buf[22] >> 6) | (buf[23] << 2) | ((buf[24] & 0x0f) << 10));
       return { mime: "image/webp", width: w, height: h };
     }
     return { mime: "image/webp", width: null, height: null };
