@@ -105,7 +105,7 @@ export function RatingsCard({ magazineId }: { magazineId: string }) {
             </div>
 
             {/* stair-step of star glyphs (5 → 1) with accent distribution bars */}
-            <div className="min-w-[220px] flex-1 space-y-1.5">
+            <div className="min-w-0 flex-1 space-y-1.5">
               {STAR_ROWS.map((stars, i) => {
                 const n = sum.distribution[i] ?? 0;
                 const isMine = sum.mine === stars;
