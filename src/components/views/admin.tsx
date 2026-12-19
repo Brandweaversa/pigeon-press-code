@@ -4,13 +4,14 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown, Newspaper } from "lucide-react";
+import { ShieldCheck, Check, X, Star, Plus, FileText, Users, BookOpen, Layers, Settings2, Trash2, Pencil, Eye, BadgeCheck, Building2, UserCog, Tags, BellPlus, Send, Search, Megaphone, ChevronUp, ChevronDown, Newspaper, KeyRound, Copy } from "lucide-react";
 import { api, post, put, patch, del } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { imgSrc, SectionTitle, EmptyState, fmtDate } from "@/components/shared";
 import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -114,6 +115,7 @@ export function AdminView() {
   const openReader = useApp((s) => s.openReader);
   const [rejectTarget, setRejectTarget] = useState<{ id: string; title: string } | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; run: () => void } | null>(null);
+  const [resetTarget, setResetTarget] = useState<{ id: string; name: string; email: string } | null>(null);
 
   const { data: q, isLoading } = useQuery({ queryKey: ["admin-queue"], queryFn: () => api<Queue>("/api/admin/queue") });
   const { data: cats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories") });
@@ -158,7 +160,6 @@ export function AdminView() {
     onSuccess: () => { toast.success("Account deleted with all its content."); invalidateAll(); },
     onError: (e) => toast.error((e as Error).message),
   });
-
   if (isLoading) return <div className="h-64 animate-pulse rounded-2xl bg-muted" />;
 
   const stats = q?.stats;
@@ -485,6 +486,15 @@ export function AdminView() {
                   <Button
                     size="icon"
                     variant="ghost"
+                    className="h-8 w-8 text-black/40 hover:text-black"
+                    aria-label={`Reset password for ${a.name}`}
+                    onClick={() => setResetTarget({ id: a.id, name: a.name, email: a.email })}
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
                     className="h-8 w-8 text-black/40 hover:text-red-600"
                     aria-label={`Delete account ${a.name}`}
                     disabled={a.id === selfId}
@@ -543,6 +553,7 @@ export function AdminView() {
 
       <RejectDialog target={rejectTarget} onClose={() => setRejectTarget(null)} onConfirm={(reason) => review.mutate({ type: "publisher", id: rejectTarget!.id, action: "reject", reason })} />
       <ConfirmDialog target={confirm} onClose={() => setConfirm(null)} />
+      <ResetPasswordDialog target={resetTarget} onClose={() => setResetTarget(null)} />
     </div>
   );
 }
@@ -564,6 +575,102 @@ function ConfirmDialog({
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button variant="destructive" onClick={() => { target?.run(); onClose(); }}>
             Yes, delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Client-side stand-in password: 12 unambiguous characters, crypto-random. */
+function strongPassword(): string {
+  const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(12);
+  window.crypto.getRandomValues(bytes);
+  const core = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return `${core}5xK`;
+}
+
+/** Admin action: set a new password for any account without touching the
+ *  database. Type one, or press "Generate" and share it with the person. */
+function ResetPasswordDialog({
+  target, onClose,
+}: { target: { id: string; name: string; email: string } | null; onClose: () => void }) {
+  const [val, setVal] = useState("");
+  const [copied, setCopied] = useState(false);
+  const resetMut = useMutation({
+    mutationFn: () =>
+      withBusy("Resetting password…", () =>
+        post(`/api/admin/users/${target!.id}/password`, { password: val })
+      ),
+    onSuccess: () => {
+      toast.success(`Password updated — share it with ${target!.name} (${target!.email}).`);
+      setVal("");
+      onClose();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <Dialog
+      open={!!target}
+      onOpenChange={(v) => {
+        if (!v) {
+          setVal("");
+          setCopied(false);
+          onClose();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reset password — {target?.name}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-black/65">
+          Set a new password for <span className="font-semibold">{target?.email}</span>. The person is notified in-app; their old password stops working immediately.
+        </p>
+        <div className="space-y-1.5">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Label htmlFor="reset-pass">New password</Label>
+              <PasswordInput
+                id="reset-pass"
+                value={val}
+                onChange={(e) => { setVal(e.target.value); setCopied(false); }}
+                placeholder="6+ characters"
+                className="bg-white"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => { setVal(strongPassword()); setCopied(false); }}
+            >
+              Generate
+            </Button>
+          </div>
+          {val && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(val);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                } catch {
+                  toast.error("Could not copy — select the text and copy manually.");
+                }
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+            >
+              <Copy className="h-3.5 w-3.5" /> {copied ? "Copied!" : "Copy password"}
+            </button>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => resetMut.mutate()} disabled={resetMut.isPending || val.length < 6}>
+            Update password
           </Button>
         </DialogFooter>
       </DialogContent>

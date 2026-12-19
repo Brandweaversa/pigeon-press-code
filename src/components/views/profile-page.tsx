@@ -1,12 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useQuery } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookOpenText, ShieldCheck, FileText, Shield, LogOut, LogIn } from "lucide-react";
-import { api } from "@/lib/api";
+import { toast } from "sonner";
+import { BookOpenText, ShieldCheck, FileText, Shield, LogOut, LogIn, KeyRound } from "lucide-react";
+import { api, post } from "@/lib/api";
+import { withBusy } from "@/lib/busy";
 import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { fmtDate } from "@/components/shared";
 
 type PageData = { slug: string; title: string; updatedAt: string };
@@ -17,6 +23,21 @@ export function ProfileView() {
   const replace = useApp((s) => s.replace);
   const qc = useQueryClient();
   const user = session?.user as { id?: string; name?: string; email?: string; role?: string } | undefined;
+  const [pwOpen, setPwOpen] = useState(false);
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+
+  const changePw = async () => {
+    try {
+      await withBusy("Updating password…", () => post("/api/auth/change-password", { current: cur, next }));
+      toast.success("Password updated — use it on your next sign-in.");
+      setPwOpen(false);
+      setCur("");
+      setNext("");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   // Legal pages barely change — keep them warm for 5 minutes.
   const { data: terms } = useQuery({ queryKey: ["page", "terms"], queryFn: () => api<PageData>("/api/pages/terms"), staleTime: 300_000 });
@@ -96,6 +117,13 @@ export function ProfileView() {
           <span className="text-xs text-black/40">{privacy ? `updated ${fmtDate(privacy.updatedAt)}` : ""}</span>
         </button>
         <button
+          onClick={() => { setCur(""); setNext(""); setPwOpen(true); }}
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
+        >
+          <KeyRound className="h-5 w-5 text-black/60" />
+          <span className="flex-1 font-medium text-black">Change password</span>
+        </button>
+        <button
           onClick={async () => {
             await signOut({ redirect: false });
             qc.clear();
@@ -107,6 +135,28 @@ export function ProfileView() {
           <span className="flex-1 font-medium">Sign out</span>
         </button>
       </div>
+
+      <Dialog open={pwOpen} onOpenChange={setPwOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change your password</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="cur-pass">Current password</Label>
+              <PasswordInput id="cur-pass" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" className="bg-white" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-pass">New password</Label>
+              <PasswordInput id="new-pass" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" placeholder="6+ characters" className="bg-white" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPwOpen(false)}>Cancel</Button>
+            <Button onClick={changePw} disabled={cur.length < 1 || next.length < 6}>Update password</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

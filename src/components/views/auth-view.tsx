@@ -10,6 +10,7 @@ import { withBusy } from "@/lib/busy";
 import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -141,7 +142,7 @@ export function AuthView() {
               <Label htmlFor="si-pass">Password</Label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-black/35" />
-                <Input id="si-pass" type="password" required value={siPass} onChange={(e) => setSiPass(e.target.value)} placeholder="••••••••" className="pl-9 bg-white" />
+                <PasswordInput id="si-pass" required value={siPass} onChange={(e) => setSiPass(e.target.value)} placeholder="••••••••" className="pl-9 bg-white" />
               </div>
             </div>
             <Button type="submit" disabled={busy} className="w-full gap-2">
@@ -171,7 +172,7 @@ export function AuthView() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="reg-pass">Password</Label>
-                <Input id="reg-pass" type="password" required minLength={6} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="6+ characters" className="bg-white" />
+                <PasswordInput id="reg-pass" required minLength={6} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="6+ characters" className="bg-white" />
               </div>
             </div>
 
