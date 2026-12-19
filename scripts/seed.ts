@@ -21,7 +21,7 @@ async function imageFrom(path: string, kind: string) {
 async function main() {
   // ---- settings defaults ----
   const settings: Record<string, string> = {
-    app_name: "Pigeon Press",
+    app_name: "Dot54",
     primary_color: "#274540",
     font_family: "inter",
     brand_slogan: "",
@@ -56,10 +56,10 @@ async function main() {
         "TERMS AND CONDITIONS",
         "",
         "1. Acceptance of terms",
-        "By accessing or using Pigeon Press (\"the Platform\"), you agree to be bound by these Terms and Conditions. If you do not agree, please do not use the Platform.",
+        "By accessing or using Dot54 (\"the Platform\"), you agree to be bound by these Terms and Conditions. If you do not agree, please do not use the Platform.",
         "",
         "2. The service",
-        "Pigeon Press is a digital newsstand. Approved publishers publish magazines and editions that readers browse, favourite and read in the built-in reader.",
+        "Dot54 is a digital newsstand. Approved publishers publish magazines and editions that readers browse, favourite and read in the built-in reader.",
         "",
         "3. Publisher obligations",
         "Publishers must own or hold the rights to every magazine and edition they publish, including logos, thumbnails and flipbook content. Publishing content you do not have the right to publish is grounds for removal of the publication and the publisher account.",
@@ -279,7 +279,7 @@ async function main() {
   }
   await db.notification.createMany({
     data: [
-      { userId: reader.id, title: "Welcome to Pigeon Press", body: "Browse the latest editions, tap the bookmark to save favourites and get notified about new issues." },
+      { userId: reader.id, title: "Welcome to Dot54", body: "Browse the latest editions, tap the bookmark to save favourites and get notified about new issues." },
       { userId: reader.id, title: "New edition: Wander Travel South Africa", body: "West Coast Special (2026-11) is ready to read." },
     ],
   });

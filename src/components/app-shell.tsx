@@ -75,7 +75,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const unread = notif?.unread || 0;
 
   const visible = TABS.filter((t) => !t.roles || (user?.role && t.roles.includes(user.role)));
-  const appName = settings?.app_name || "Pigeon Press";
+  const appName = settings?.app_name || "Dot54";
   // Brand slogan, rendered directly under the app name in the header.
   const slogan = (settings?.brand_slogan || "").trim();
   const sloganSize = Math.min(Math.max(Math.round(Number(settings?.brand_slogan_size)) || 12, 8), 32);

@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic"; // never bake env values at build time
 
 /**
  * Digital Asset Links statement for the Android Trusted Web Activity (the
- * Play Store build of Pigeon Press). The TWA will only launch fullscreen,
+ * Play Store build of Dot54). The TWA will only launch fullscreen,
  * without a browser address bar, once this URL returns a statement that lists
  * the app's package name and signing certificate fingerprint.
  *

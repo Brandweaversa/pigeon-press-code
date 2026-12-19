@@ -27,7 +27,10 @@ export async function getSettings(): Promise<Record<SettingsKey, string>> {
     .then((rows) => {
       const merged = { ...DEFAULT_SETTINGS } as Record<string, string>;
       for (const r of rows) {
-        if (SETTING_KEYS.includes(r.key as SettingsKey)) merged[r.key] = r.value;
+        if (SETTING_KEYS.includes(r.key as SettingsKey)) {
+          merged[r.key] =
+            r.key === "app_name" && r.value === "Pigeon Press" ? DEFAULT_SETTINGS.app_name : r.value;
+        }
       }
       const value = merged as Record<SettingsKey, string>;
       cached = { value, at: Date.now() };

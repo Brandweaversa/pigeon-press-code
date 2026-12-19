@@ -8,7 +8,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   // getSettings is the shared cached read (30s TTL), so launches stop
   // querying MySQL directly.
   const s = await getSettings().catch(() => null);
-  const name = s?.app_name || "Pigeon Press";
+  const name = s?.app_name || "Dot54";
   const icon = s?.app_icon_id || "";
   const brandIcon = icon
     ? await db.image.findUnique({

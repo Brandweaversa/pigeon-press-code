@@ -58,7 +58,7 @@ export const SETTING_KEYS = [
 export type SettingsKey = (typeof SETTING_KEYS)[number];
 
 export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
-  app_name: "Pigeon Press",
+  app_name: "Dot54",
   brand_slogan: "",
   brand_slogan_size: "12",
   brand_slogan_color: "#8c8c8c",

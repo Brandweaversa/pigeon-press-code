@@ -141,7 +141,7 @@
   }
 }
 
-/* ---- Pigeon Press helpers (v2) ---- */
+/* ---- Dot54 helpers (v2) ---- */
 .glass {
   background: color-mix(in srgb, white 72%, transparent);
   backdrop-filter: blur(18px) saturate(1.4);

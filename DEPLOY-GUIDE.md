@@ -1,6 +1,6 @@
 # Deploy guide — Vercel + cPanel MySQL
 
-This guide takes a fresh Pigeon Press checkout to a live site on
+This guide takes a fresh Dot54 checkout to a live site on
 `https://pac.pigeoncomms.co.za` (or any domain) using Vercel for hosting and a
 cPanel MySQL database.
 

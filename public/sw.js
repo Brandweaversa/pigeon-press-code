@@ -1,4 +1,4 @@
-/* Pigeon Press service worker — keeps the app installable and usable offline.
+/* Dot54 service worker — keeps the app installable and usable offline.
    Strategy:
    - navigations (HTML): network first, fall back to the cached /offline page
    - brand icons (/icons/): cache-first (precached at install)
@@ -70,7 +70,7 @@ self.addEventListener("push", (event) => {
     data = { body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "Pigeon Press", {
+    self.registration.showNotification(data.title || "Dot54", {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-64.png",

@@ -1,4 +1,4 @@
-# Pigeon Press
+# Dot54
 
 A digital newsstand: publishers register, publish magazines (logo / brand,
 description, category, frequency) and release editions (title, issue number,

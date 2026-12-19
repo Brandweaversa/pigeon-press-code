@@ -10,7 +10,7 @@ const merriweather = Merriweather({ variable: "--font-merriweather", subsets: ["
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getSettings().catch(() => null);
-  const name = s?.app_name || "Pigeon Press";
+  const name = s?.app_name || "Dot54";
   return {
     title: { default: name, template: `%s · ${name}` },
     description:

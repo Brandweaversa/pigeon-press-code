@@ -1,4 +1,4 @@
-// Pigeon Press — magazine platform schema
+// Dot54 — magazine platform schema
 // MySQL (production on cPanel). No enums / Json / native types are used on
 // purpose so the provider can be switched to "sqlite" for local dev without
 // changing a single line.

@@ -18,7 +18,7 @@ export default function OfflinePage() {
       <div className="text-white">
         <h1 className="text-2xl font-semibold tracking-tight">You&apos;re offline</h1>
         <p className="mt-2 max-w-sm text-sm leading-relaxed opacity-80">
-          Pigeon Press needs a connection to load the latest editions. Check your signal or Wi-Fi,
+          Dot54 needs a connection to load the latest editions. Check your signal or Wi-Fi,
           then try again — your favourites and reading progress are waiting.
         </p>
       </div>
