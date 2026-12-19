@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { notifyUsers } from "@/lib/push";
 
 const ROLES = ["READER", "PUBLISHER", "ADMIN"];
 
@@ -57,17 +58,13 @@ export async function POST(req: NextRequest) {
     if (!ids.length) return bad("Select at least one user.");
     const found = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true } });
     if (!found.length) return bad("None of the selected users exist.");
-    await db.notification.createMany({
-      data: found.map((u) => ({ userId: u.id, title, body })),
-    });
+    await notifyUsers(found.map((u) => u.id), { title, body });
     return ok({ sent: found.length });
   }
 
   // all / role: resolve recipients first so the admin gets an accurate "sent" figure.
   const recipients = await db.user.findMany({ where, select: { id: true } });
   if (!recipients.length) return bad("No users match this target.");
-  await db.notification.createMany({
-    data: recipients.map((u) => ({ userId: u.id, title, body })),
-  });
+  await notifyUsers(recipients.map((u) => u.id), { title, body });
   return ok({ sent: recipients.length });
 }

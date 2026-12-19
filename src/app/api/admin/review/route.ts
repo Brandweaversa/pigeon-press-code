@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { notifyUser } from "@/lib/push";
 
 /** POST /api/admin/review — approve / reject publishers, feature / unfeature magazines.
  *  Approved publishers publish magazines and editions instantly — no content review. */
@@ -26,15 +27,12 @@ export async function POST(req: NextRequest) {
     } else if (action === "reject") {
       await db.publisher.update({ where: { id }, data: { status: "REJECTED", rejectionReason: reason } });
     } else return bad("Publishers cannot be featured.");
-    await db.notification.create({
-      data: {
-        userId: pub.userId,
-        title: action === "approve" ? "Publisher approved" : "Publisher registration reviewed",
-        body:
-          action === "approve"
-            ? `${pub.companyName} is approved. You can now publish magazines and editions — they go live immediately.`
-            : `${pub.companyName} was not approved. Reason: ${reason}`,
-      },
+    await notifyUser(pub.userId, {
+      title: action === "approve" ? "Publisher approved" : "Publisher registration reviewed",
+      body:
+        action === "approve"
+          ? `${pub.companyName} is approved. You can now publish magazines and editions — they go live immediately.`
+          : `${pub.companyName} was not approved. Reason: ${reason}`,
     });
     return ok({ done: true });
   }

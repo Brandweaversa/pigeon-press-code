@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { notifyUser } from "@/lib/push";
 
 const ROLES = ["READER", "PUBLISHER", "ADMIN"];
 
@@ -40,15 +41,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
   }
 
-  await db.notification.create({
-    data: {
-      userId: id,
-      title: "Your account role changed",
-      body:
-        role === "PUBLISHER"
-          ? "An administrator made your account a publisher. Sign out and sign back in to see the Publish tab, then check your company profile."
-          : `An administrator set your account role to ${role}. Sign out and sign back in for it to take effect.`,
-    },
+  await notifyUser(id, {
+    title: "Your account role changed",
+    body:
+      role === "PUBLISHER"
+        ? "An administrator made your account a publisher. Sign out and sign back in to see the Publish tab, then check your company profile."
+        : `An administrator set your account role to ${role}. Sign out and sign back in for it to take effect.`,
   });
   return ok({ updated: true });
 }

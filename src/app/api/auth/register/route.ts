@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { hashSync } from "bcryptjs";
 import { db } from "@/lib/db";
 import { ok, bad } from "@/lib/api-helpers";
+import { notifyUsers } from "@/lib/push";
 
 export async function POST(req: NextRequest) {
   try {
@@ -55,13 +56,13 @@ export async function POST(req: NextRequest) {
       try {
         const admins = await db.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
         if (admins.length) {
-          await db.notification.createMany({
-            data: admins.map((a) => ({
-              userId: a.id,
+          await notifyUsers(
+            admins.map((a) => a.id),
+            {
               title: "Publisher awaiting approval",
               body: `${String(body.companyName).trim()} registered as a publisher — review it in Admin → Approvals.`,
-            })),
-          });
+            }
+          );
         }
       } catch {
         // non-critical

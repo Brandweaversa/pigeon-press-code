@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
 import { parsePeriodInput, sortByPeriodDesc } from "@/lib/period";
+import { notifyUsers } from "@/lib/push";
 
 /** GET /api/magazines/:id/editions — editions in chronological order:
  *  frequency placement (year + period) first, legacy editions by publish date. */
@@ -80,16 +81,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
 
-  // notify readers who favourite-followed this magazine
+  // notify readers who favourite-followed this magazine (in-app + system push)
   const favs = await db.favourite.findMany({ where: { magazineId: id, notify: true }, select: { userId: true } });
   if (favs.length) {
-    await db.notification.createMany({
-      data: favs.map((f) => ({
-        userId: f.userId,
+    await notifyUsers(
+      favs.map((f) => f.userId),
+      {
         title: `New edition: ${mag.name}`,
         body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} is ready to read.`,
-      })),
-    });
+      }
+    );
   }
 
   // Notify every admin so the platform side can follow what goes live. The
@@ -97,13 +98,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const admins = await db.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
     if (admins.length) {
-      await db.notification.createMany({
-        data: admins.map((a) => ({
-          userId: a.id,
+      await notifyUsers(
+        admins.map((a) => a.id),
+        {
           title: `Edition live: ${mag.name}`,
           body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} was published by ${mag.publisher.companyName} and is now visible to readers.`,
-        })),
-      });
+        }
+      );
     }
   } catch {
     // non-critical

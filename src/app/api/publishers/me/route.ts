@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
 import { SOCIAL_FIELDS, normalizeSocial, type SocialField } from "@/lib/social";
+import { notifyUsers } from "@/lib/push";
 
 /** Parse the optional website/social fields from a request body into
  *  prisma-ready values; returns an error response on invalid input. */
@@ -30,13 +31,13 @@ async function notifyAdminsProfileComplete(pub: { companyName: string }) {
   try {
     const admins = await db.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
     if (!admins.length) return;
-    await db.notification.createMany({
-      data: admins.map((a) => ({
-        userId: a.id,
+    await notifyUsers(
+      admins.map((a) => a.id),
+      {
         title: "Publisher profile ready for review",
         body: `${pub.companyName} has completed their publisher profile — review it in Admin → Approvals.`,
-      })),
-    });
+      }
+    );
   } catch {
     // non-critical
   }

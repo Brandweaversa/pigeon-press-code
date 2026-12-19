@@ -24,10 +24,11 @@ model User {
   role         String        @default("READER") // READER | PUBLISHER | ADMIN
   createdAt    DateTime      @default(now())
 
-  publisher     Publisher?
-  favourites    Favourite[]
-  ratings       MagazineRating[]
-  notifications Notification[]
+  publisher         Publisher?
+  favourites        Favourite[]
+  ratings           MagazineRating[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
 }
 
 model Publisher {
@@ -139,6 +140,21 @@ model Notification {
   body      String   @db.Text
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+/** A device's Web Push subscription (one per browser endpoint). Lets the
+ *  server reach the reader with system notifications even when the app is
+ *  closed — on Android these arrive in the tray like a native app's. */
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Image {
