@@ -177,7 +177,7 @@ export function EditionView({ id }: { id: string }) {
       </div>
 
       {/* RIGHT — previous editions, reader ratings and the publisher */}
-      <div className="min-w-0 space-y-8">
+      <div className="min-w-0 space-y-8" style={{ overflowWrap: "anywhere" }}>
         {/* previous editions, in the publisher's display order */}
         {ed.previousEditions.length > 0 && (
           <section>

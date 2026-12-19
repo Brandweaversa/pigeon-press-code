@@ -244,9 +244,9 @@ export function PublisherCard({ publisher, title = "Published by" }: { publisher
           {publisher.contactEmail ? (
             <a
               href={`mailto:${publisher.contactEmail}`}
-              className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+              className="mt-2 inline-flex max-w-full items-center gap-1.5 break-all text-sm font-medium text-primary hover:underline"
             >
-              <Mail className="h-3.5 w-3.5" /> {publisher.contactEmail}
+              <Mail className="h-3.5 w-3.5 shrink-0" /> {publisher.contactEmail}
             </a>
           ) : null}
           <PublisherSocials publisher={publisher} className="mt-3" />
