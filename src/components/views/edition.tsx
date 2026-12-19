@@ -18,6 +18,7 @@ import { RatingsCard } from "@/components/ratings-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { editionPeriodLabel } from "@/lib/period";
 
 type MagazineRef = {
   id: string;
@@ -34,6 +35,8 @@ type EditionDetail = {
   flipbookUrl: string;
   thumbnailImageId: string;
   publishedAt?: string | null;
+  periodYear?: number | null;
+  periodIndex?: number | null;
   magazine: MagazineRef;
   publisher: {
     id: string;
@@ -126,6 +129,14 @@ export function EditionView({ id }: { id: string }) {
                   Issue {ed.issueNumber}
                 </span>
               )}
+              {(() => {
+                const period = editionPeriodLabel(ed.magazine.frequency, ed.periodYear, ed.periodIndex);
+                return period ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">
+                    {period}
+                  </span>
+                ) : null;
+              })()}
               <span className="inline-flex items-center gap-1">
                 <CalendarDays className="h-3.5 w-3.5" /> {fmtDate(ed.publishedAt)}
               </span>

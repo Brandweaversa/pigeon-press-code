@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { UploadButton } from "@/components/upload-button";
+import { currentPeriod, periodLabel, periodYearOptions, periodsPerYear } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
 type Cat = { id: string; name: string };
@@ -55,6 +56,7 @@ function missingProfileFields(p: { companyName?: string | null; contactEmail?: s
 type MyEdition = {
   id: string; title: string; issueNumber?: string | null; thumbnailImageId: string;
   flipbookUrl: string; sortOrder: number; publishedAt?: string | null;
+  periodYear?: number | null; periodIndex?: number | null;
 };
 
 export function PublisherView() {
@@ -614,6 +616,7 @@ function EditionsManager({ mag, onClose, onChanged }: { mag: MyMag; onClose: () 
       {addOpen && (
         <EditionDialog
           magId={mag.id}
+          frequency={mag.frequency}
           edition={null}
           onClose={() => setAddOpen(false)}
           onSaved={() => {
@@ -626,6 +629,7 @@ function EditionsManager({ mag, onClose, onChanged }: { mag: MyMag; onClose: () 
       {editEd && (
         <EditionDialog
           magId={mag.id}
+          frequency={mag.frequency}
           edition={editEd}
           onClose={() => setEditEd(null)}
           onSaved={() => {
@@ -712,23 +716,36 @@ function SortableEditionRow({
 /* ---------------- the edition dialog (crucial screen) ---------------- */
 
 function EditionDialog({
-  magId, edition, onClose, onSaved,
-}: { magId: string; edition: MyEdition | null; onClose: () => void; onSaved: () => void }) {
+  magId, frequency, edition, onClose, onSaved,
+}: { magId: string; frequency?: string | null; edition: MyEdition | null; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(edition?.title || "");
   const [issue, setIssue] = useState(edition?.issueNumber || "");
   const [url, setUrl] = useState(edition?.flipbookUrl || "");
   const [thumbId, setThumbId] = useState(edition?.thumbnailImageId || "");
   const [busy, setBusy] = useState(false);
 
+  // Frequency placement: where this issue falls in the magazine's schedule
+  // (e.g. year 2026 + Q3 of a Quarterly magazine). Prefilled with "today's"
+  // slot, or with the saved placement when editing. Magazines without a
+  // frequency hide the pickers and keep the legacy publish-date ordering.
+  const perYear = periodsPerYear(frequency);
+  const suggested = currentPeriod(frequency);
+  const [periodYear, setPeriodYear] = useState<number>(edition?.periodYear || suggested.year);
+  const [periodIndex, setPeriodIndex] = useState<number>(edition?.periodIndex || suggested.index);
+  const years = periodYearOptions();
+
   const save = async () => {
     setBusy(true);
     try {
       await withBusy(edition ? "Saving edition…" : "Publishing edition…", async () => {
+        // Annually magazines only place by year (index forced to 1 server-side).
+        const index = perYear === 1 ? 1 : periodIndex;
+        const period = perYear ? { periodYear, periodIndex: index } : {};
         if (edition) {
-          await patch(`/api/editions/${edition.id}`, { title, issueNumber: issue, flipbookUrl: url, thumbnailImageId: thumbId });
+          await patch(`/api/editions/${edition.id}`, { title, issueNumber: issue, flipbookUrl: url, thumbnailImageId: thumbId, ...period });
           toast.success("Edition updated.");
         } else {
-          await post(`/api/magazines/${magId}/editions`, { title, issueNumber: issue, flipbookUrl: url, thumbnailImageId: thumbId });
+          await post(`/api/magazines/${magId}/editions`, { title, issueNumber: issue, flipbookUrl: url, thumbnailImageId: thumbId, ...period });
           toast.success("Edition published — readers who saved this magazine were notified.");
         }
         onSaved();
@@ -783,6 +800,34 @@ function EditionDialog({
                 aria-label="Issue number"
               />
             </div>
+            {perYear && (
+              <div className="space-y-1.5 rounded-xl bg-primary/5 p-3 ring-1 ring-inset ring-primary/15">
+                <Label className="text-black/70">Placement in {frequency} schedule</Label>
+                <div className={cn("grid gap-2", perYear === 1 ? "grid-cols-1" : "grid-cols-2")}>
+                  <Select value={String(periodYear)} onValueChange={(v) => setPeriodYear(Number(v))}>
+                    <SelectTrigger className="bg-white" aria-label="Placement year"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {years.map((y) => (
+                        <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {perYear > 1 && (
+                    <Select value={String(periodIndex)} onValueChange={(v) => setPeriodIndex(Number(v))}>
+                      <SelectTrigger className="bg-white" aria-label="Placement period"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {Array.from({ length: perYear }, (_, i) => i + 1).map((i) => (
+                          <SelectItem key={i} value={String(i)}>{periodLabel(frequency, i)}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+                <p className="text-[11px] leading-tight text-black/50">
+                  Orders this edition on Discover and in “previous editions” — e.g. a Q3 2026 quarterly issue sorts after Q2 2026.
+                </p>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Flipbook URL</Label>
               <Input

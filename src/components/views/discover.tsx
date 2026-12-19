@@ -9,6 +9,7 @@ import { useLiveSettings } from "@/components/use-live-settings";
 import { csvIds } from "@/lib/settingsClient";
 import { EditionCard, EditionSkeleton, SectionTitle, EmptyState, type EditionCardData } from "@/components/shared";
 import { AdBannerCarousel } from "@/components/ad-banner-carousel";
+import { FeaturedCarousel } from "@/components/featured-carousel";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
@@ -91,6 +92,9 @@ export function DiscoverView() {
           ))}
         </div>
       )}
+
+      {/* admin-curated featured strip — an infinite carousel above the feed */}
+      {!q && !catId && <FeaturedCarousel />}
 
       <section>
         <SectionTitle

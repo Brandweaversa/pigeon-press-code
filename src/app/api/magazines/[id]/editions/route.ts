@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { parsePeriodInput, sortByPeriodDesc } from "@/lib/period";
 
-/** GET /api/magazines/:id/editions — editions in the publisher-defined display order. */
+/** GET /api/magazines/:id/editions — editions in chronological order:
+ *  frequency placement (year + period) first, legacy editions by publish date. */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const mag = await db.magazine.findUnique({ where: { id }, include: { publisher: true } });
@@ -11,10 +13,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const isOwner = !!user && (user.role === "ADMIN" || user.id === mag.publisher.userId);
   if (mag.publisher.status !== "APPROVED" && !isOwner) return bad("Magazine not found.", 404);
 
-  const editions = await db.edition.findMany({
+  const rows = await db.edition.findMany({
     where: { magazineId: id },
-    orderBy: [{ sortOrder: "asc" }, { publishedAt: "desc" }],
+    take: 300,
   });
+  const editions = sortByPeriodDesc(rows, (e) => e);
   return ok(
     editions.map((e) => ({
       id: e.id,
@@ -23,6 +26,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       thumbnailImageId: e.thumbnailImageId,
       flipbookUrl: e.flipbookUrl,
       sortOrder: e.sortOrder,
+      periodYear: e.periodYear,
+      periodIndex: e.periodIndex,
       publishedAt: e.publishedAt,
     }))
   );
@@ -51,6 +56,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!/^https?:\/\/.+/i.test(flipbookUrl)) return bad("The flipbook URL must be a valid http(s) link.");
   if (!thumbnailImageId) return bad("Please upload an edition thumbnail.");
 
+  // Where this issue falls in the magazine's frequency (e.g. 2026 + Q3).
+  // Optional: editions without a placement keep the legacy publish-date order.
+  const period = parsePeriodInput(mag.frequency, body);
+  if (!period.ok) return bad(period.error);
+
   const last = await db.edition.findFirst({
     where: { magazineId: id },
     orderBy: { sortOrder: "desc" },
@@ -65,6 +75,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       flipbookUrl,
       thumbnailImageId,
       sortOrder: (last?.sortOrder ?? 0) + 1,
+      periodYear: period.year,
+      periodIndex: period.index,
     },
   });
 

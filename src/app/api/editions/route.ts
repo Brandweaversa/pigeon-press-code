@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { auth, ok } from "@/lib/api-helpers";
 import { getSettings } from "@/lib/settings";
 import { csvIds, intInRange } from "@/lib/settingsClient";
+import { editionPeriodLabel, sortByPeriodDesc } from "@/lib/period";
 
 const editionInclude = {
   magazine: {
@@ -11,6 +12,7 @@ const editionInclude = {
       id: true,
       name: true,
       logoImageId: true,
+      frequency: true,
       category: { select: { id: true, name: true } },
       publisher: { select: { id: true, companyName: true } },
     },
@@ -26,6 +28,8 @@ function toCard(e: EdRow) {
     issueNumber: e.issueNumber,
     thumbnailImageId: e.thumbnailImageId,
     publishedAt: e.publishedAt,
+    // "Q3 2026" style placement label, when the publisher set a period.
+    periodLabel: editionPeriodLabel(e.magazine.frequency, e.periodYear, e.periodIndex),
     magazine: e.magazine,
   };
 }
@@ -90,7 +94,10 @@ export async function GET(req: NextRequest) {
         id: e.id,
         title: e.title,
         issueNumber: e.issueNumber,
+        thumbnailImageId: e.thumbnailImageId,
         publishedAt: e.publishedAt,
+        periodYear: e.periodYear,
+        periodIndex: e.periodIndex,
         magazine: { id: e.magazine.id, name: e.magazine.name },
         publisher: { id: e.magazine.publisher.id, companyName: e.magazine.publisher.companyName, status: e.magazine.publisher.status },
       }))
@@ -136,7 +143,7 @@ export async function GET(req: NextRequest) {
       orderBy: { publishedAt: "desc" },
       take: 60,
     });
-    return ok(list.map(toCard));
+    return ok(sortByPeriodDesc(list, (e) => e).map(toCard));
   }
 
   // 1) pinned editions first, in pin order. Explicit curation wins over the
@@ -184,22 +191,32 @@ export async function GET(req: NextRequest) {
           },
           include: editionInclude,
           orderBy: { publishedAt: "desc" },
-          take: slots,
+          take: feedPool(slots),
         })
       : [];
-    rest = [...rankedSorted, ...filler];
+    rest = [...rankedSorted, ...sortByPeriodDesc(filler, (e) => e).slice(0, slots)];
   } else {
-    // 2b) newest-first, honouring every filter + the age limit.
+    // 2b) newest-first (frequency placement aware), honouring every filter
+    //     and the age limit. A slightly larger candidate pool is fetched so
+    //     the chronological re-sort can still fill `slots` correctly even
+    //     when older periodised editions outrank newer legacy ones.
     const slots = Math.max(0, limit - pinnedSorted.length);
-    rest = slots
+    const pool: EdRow[] = slots
       ? await db.edition.findMany({
           where: { ...where, id: { notIn: shownIds } },
           include: editionInclude,
           orderBy: { publishedAt: "desc" },
-          take: slots,
+          take: feedPool(slots),
         })
       : [];
+    rest = sortByPeriodDesc(pool, (e) => e).slice(0, slots);
   }
 
   return ok([...pinnedSorted, ...rest].map(toCard));
+}
+
+/** How many candidate rows to fetch before the period re-sort trims the feed
+ *  to its final size. Bounded so huge archives stay cheap. */
+function feedPool(slots: number): number {
+  return Math.min(300, Math.max(slots * 3, slots + 20));
 }

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { parsePeriodInput, sortByPeriodDesc } from "@/lib/period";
 
 /** Shared loader with visibility check. */
 async function loadEdition(id: string) {
@@ -29,18 +30,25 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if ("error" in r) return r.error;
   const { ed, user, isOwner } = r;
 
-  const siblings = await db.edition.findMany({
+  // Previous editions, ordered chronologically: editions with a frequency
+  // placement sort by (year desc, period desc), legacy editions follow by
+  // publish date. Easiest to reason about client-side too — the rail order
+  // here is the order every screen shows.
+  const siblingRows = await db.edition.findMany({
     where: { magazineId: ed.magazineId, id: { not: ed.id } },
-    orderBy: [{ sortOrder: "asc" }, { publishedAt: "desc" }],
     select: {
       id: true,
       title: true,
       issueNumber: true,
       thumbnailImageId: true,
       sortOrder: true,
+      periodYear: true,
+      periodIndex: true,
       publishedAt: true,
     },
+    take: 200,
   });
+  const siblings = sortByPeriodDesc(siblingRows, (e) => e);
 
   let favourited = false;
   if (user) {
@@ -57,6 +65,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     flipbookUrl: ed.flipbookUrl,
     thumbnailImageId: ed.thumbnailImageId,
     sortOrder: ed.sortOrder,
+    periodYear: ed.periodYear,
+    periodIndex: ed.periodIndex,
     publishedAt: ed.publishedAt,
     magazine: {
       id: ed.magazine.id,
@@ -113,6 +123,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
   if (body.thumbnailImageId !== undefined && body.thumbnailImageId)
     data.thumbnailImageId = String(body.thumbnailImageId);
+
+  // Frequency placement (year + period within the year). Same validation as
+  // on creation; omitting both keeps the legacy publishedAt ordering.
+  if (body.periodYear !== undefined || body.periodIndex !== undefined) {
+    const p = parsePeriodInput(ed.magazine.frequency, body);
+    if (!p.ok) return bad(p.error);
+    data.periodYear = p.year;
+    data.periodIndex = p.index;
+  }
 
   await db.edition.update({ where: { id }, data });
   return ok({ updated: true });

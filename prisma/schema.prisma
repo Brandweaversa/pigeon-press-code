@@ -81,10 +81,17 @@ model Edition {
   flipbookUrl      String     @db.Text
   thumbnailImageId String
   sortOrder        Int      @default(0) // display order to readers, managed by the publisher
+  // Where the edition falls inside the magazine's publishing frequency, set
+  // by the publisher (e.g. year 2026 + quarter 3 of a Quarterly magazine).
+  // Drives chronological ordering across Discover, previous-edition rails
+  // and catalogue pages; editions without a period fall back to publishedAt.
+  periodYear       Int?
+  periodIndex      Int?
   publishedAt      DateTime @default(now())
   createdAt        DateTime @default(now())
 
   @@index([magazineId, sortOrder])
+  @@index([magazineId, periodYear, periodIndex])
 }
 
 model Category {

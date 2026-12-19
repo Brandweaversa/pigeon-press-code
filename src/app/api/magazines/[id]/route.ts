@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
+import { sortByPeriodDesc } from "@/lib/period";
 
 /** GET /api/magazines/:id — brand info + editions + publisher details.
  *  Visible when the publisher is APPROVED; owners and admins always see their own. */
@@ -19,10 +20,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const isOwner = !!user && (user.role === "ADMIN" || user.id === mag.publisher.userId);
   if (mag.publisher.status !== "APPROVED" && !isOwner) return bad("Magazine not found.", 404);
 
-  const editions = await db.edition.findMany({
+  const editionRows = await db.edition.findMany({
     where: { magazineId: id },
-    orderBy: [{ sortOrder: "asc" }, { publishedAt: "desc" }],
+    take: 300,
   });
+  // Chronological order: frequency placement (year + period) first, then
+  // legacy editions by publish date. Drives the edition strip and every
+  // "previous editions" rail built from this response.
+  const editions = sortByPeriodDesc(editionRows, (e) => e);
 
   let favourited = false;
   if (user) {
@@ -60,6 +65,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       thumbnailImageId: e.thumbnailImageId,
       flipbookUrl: e.flipbookUrl,
       sortOrder: e.sortOrder,
+      periodYear: e.periodYear,
+      periodIndex: e.periodIndex,
       publishedAt: e.publishedAt,
     })),
     favourited,

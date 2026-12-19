@@ -38,6 +38,9 @@ export const SETTING_KEYS = [
   "discover_pinned_ids",
   // CSV of edition ids in curated display order (used when order = "manual").
   "discover_rank_ids",
+  // CSV of edition ids shown in the Featured strip on Discover, in display
+  // order. Lives above the Latest editions grid as an infinite carousel.
+  "discover_featured_ids",
   // ---- content curation: Magazines catalogue ---------------------------
   // "featured" | "newest" | "alpha" | "manual" (magazines_rank_ids).
   "magazines_sort",
@@ -88,6 +91,7 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   discover_publisher_ids: "",
   discover_pinned_ids: "",
   discover_rank_ids: "",
+  discover_featured_ids: "",
   magazines_sort: "featured",
   magazines_limit: "200",
   magazines_category_ids: "",

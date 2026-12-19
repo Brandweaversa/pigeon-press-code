@@ -20,7 +20,10 @@ type AdminEd = {
   id: string;
   title: string;
   issueNumber?: string | null;
+  thumbnailImageId?: string;
   publishedAt: string;
+  periodYear?: number | null;
+  periodIndex?: number | null;
   magazine: { id: string; name: string };
   publisher: { id: string; companyName: string; status: string };
 };
@@ -83,10 +86,13 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
-/** One ordered row with move up / down controls. */
+/** One ordered row with move up / down controls. When `thumbId` is set the
+ *  row shows the edition's full cover so the admin can see what they order. */
 function OrderRow({
   title,
   sub,
+  thumbId,
+  issue,
   onUp,
   onDown,
   first,
@@ -95,6 +101,8 @@ function OrderRow({
 }: {
   title: string;
   sub?: string;
+  thumbId?: string | null;
+  issue?: string | null;
   onUp: () => void;
   onDown: () => void;
   first: boolean;
@@ -102,9 +110,22 @@ function OrderRow({
   trailing?: React.ReactNode;
 }) {
   return (
-    <li className="flex items-center gap-2 rounded-xl bg-white/70 px-3 py-2 ring-1 ring-black/5">
+    <li className="flex items-center gap-3 rounded-xl bg-white/70 px-3 py-2 ring-1 ring-black/5">
+      {thumbId && (
+        <div className="h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-black/10">
+          <img
+            src={imgSrc(thumbId, "/icons/icon-192.png")}
+            alt=""
+            className="h-full w-full object-cover"
+            loading="lazy"
+          />
+        </div>
+      )}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-black">{title}</p>
+        <p className="truncate text-sm font-semibold text-black">
+          {title}
+          {issue ? <span className="font-normal text-black/45"> · Issue {issue}</span> : null}
+        </p>
         {sub ? <p className="truncate text-xs text-black/50">{sub}</p> : null}
       </div>
       {trailing}
@@ -174,6 +195,7 @@ export function CurationConsole() {
   // ---- discover ----
   const pinned = csvIds(settings.discover_pinned_ids);
   const edOrder = csvIds(settings.discover_rank_ids);
+  const featured = csvIds(settings.discover_featured_ids);
   const orderMode = settings.discover_order === "manual" ? "manual" : "newest";
   const discoverCats = csvIds(settings.discover_category_ids);
   const discoverPubs = csvIds(settings.discover_publisher_ids);
@@ -199,6 +221,10 @@ export function CurationConsole() {
   const magCombined = [...magOrder.filter((id) => magById.has(id)), ...(allMags || []).map((m) => m.id).filter((id) => !magOrder.includes(id) && magById.has(id))];
 
   const unPinnedEds = (allEds || []).filter((e) => !pinned.includes(e.id));
+  const unFeaturedEds = (allEds || []).filter((e) => !featured.includes(e.id));
+  /** Edition row sub-line: magazine, issue number and publish date. */
+  const edSub = (e: AdminEd) =>
+    `${e.magazine.name} · published ${new Date(e.publishedAt).toLocaleDateString()}`;
 
   return (
     <div className="space-y-6">
@@ -295,7 +321,9 @@ export function CurationConsole() {
                         <OrderRow
                           key={id}
                           title={e ? e.title : id}
-                          sub={e ? `${e.magazine.name} · published ${new Date(e.publishedAt).toLocaleDateString()}` : undefined}
+                          sub={e ? edSub(e) : undefined}
+                          thumbId={e?.thumbnailImageId}
+                          issue={e?.issueNumber}
                           first={i === 0}
                           last={i === pinned.length - 1}
                           onUp={() => saveList("discover_pinned_ids", move(pinned, i, -1))}
@@ -331,7 +359,9 @@ export function CurationConsole() {
                       <OrderRow
                         key={id}
                         title={e.title}
-                        sub={`${e.magazine.name} · published ${new Date(e.publishedAt).toLocaleDateString()}`}
+                        sub={edSub(e)}
+                        thumbId={e.thumbnailImageId}
+                        issue={e.issueNumber}
                         first={i === 0}
                         last={i === edCombined.length - 1}
                         onUp={() => saveList("discover_rank_ids", move(edCombined, i, -1))}
@@ -343,6 +373,67 @@ export function CurationConsole() {
               )}
             </SectionCard>
           )}
+
+          <SectionCard
+            icon={<Star className="h-4.5 w-4.5" />}
+            title="Featured carousel"
+            hint="Editions shown in the Featured strip at the top of Discover — an auto-sliding carousel above the Latest editions grid. Order with the arrows; the strip slides in a loop."
+          >
+            {(allEds || []).length === 0 ? (
+              <p className="text-sm text-black/45">No editions yet.</p>
+            ) : (
+              <>
+                <Select onValueChange={(id) => id && saveList("discover_featured_ids", [...featured, id])}>
+                  <SelectTrigger className="w-full bg-white"><SelectValue placeholder="Add an edition to Featured…" /></SelectTrigger>
+                  <SelectContent>
+                    {unFeaturedEds.map((e) => (
+                      <SelectItem key={e.id} value={e.id}>
+                        {e.title} — {e.magazine.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {featured.length === 0 ? (
+                  <p className="mt-2 text-sm text-black/45">Nothing featured yet — the strip stays hidden until you add editions.</p>
+                ) : (
+                  <ul className="mt-3 max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                    {featured.map((id, i) => {
+                      const e = edById.get(id);
+                      if (!e) return null;
+                      return (
+                        <OrderRow
+                          key={id}
+                          title={e.title}
+                          sub={edSub(e)}
+                          thumbId={e.thumbnailImageId}
+                          issue={e.issueNumber}
+                          first={i === 0}
+                          last={i === featured.length - 1}
+                          onUp={() => saveList("discover_featured_ids", move(featured, i, -1))}
+                          onDown={() => saveList("discover_featured_ids", move(featured, i, 1))}
+                          trailing={
+                            <button
+                              type="button"
+                              aria-label={`Remove ${e.title} from featured`}
+                              onClick={() => saveList("discover_featured_ids", featured.filter((x) => x !== id))}
+                              className="text-black/35 hover:text-red-600"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          }
+                        />
+                      );
+                    })}
+                  </ul>
+                )}
+                {featured.some((id) => !edById.has(id)) && (
+                  <p className="mt-2 text-[11px] text-amber-700">
+                    One or more featured editions no longer exist — they are skipped until removed.
+                  </p>
+                )}
+              </>
+            )}
+          </SectionCard>
         </div>
       </div>
 
