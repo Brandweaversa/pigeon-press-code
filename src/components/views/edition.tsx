@@ -80,8 +80,8 @@ export function EditionView({ id }: { id: string }) {
 
   if (isLoading) {
     return (
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-start">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-4">
           <Skeleton className="aspect-[4/5] w-full rounded-3xl" />
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
@@ -106,9 +106,9 @@ export function EditionView({ id }: { id: string }) {
     /* Desktop: the edition (cover + info) anchors the left column while
        Previous editions, Ratings and Publisher stack on the right. On
        phones everything keeps the original single-column flow. */
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
       {/* LEFT — the edition itself: cover art and its story */}
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div className="w-full overflow-hidden rounded-3xl bg-muted shadow-xl ring-1 ring-black/10">
           <img
             src={imgSrc(ed.thumbnailImageId, "/icons/icon-192.png")}
@@ -177,7 +177,7 @@ export function EditionView({ id }: { id: string }) {
       </div>
 
       {/* RIGHT — previous editions, reader ratings and the publisher */}
-      <div className="space-y-8">
+      <div className="min-w-0 space-y-8">
         {/* previous editions, in the publisher's display order */}
         {ed.previousEditions.length > 0 && (
           <section>
