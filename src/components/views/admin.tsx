@@ -116,6 +116,8 @@ export function AdminView() {
   const [rejectTarget, setRejectTarget] = useState<{ id: string; title: string } | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; run: () => void } | null>(null);
   const [resetTarget, setResetTarget] = useState<{ id: string; name: string; email: string } | null>(null);
+  // id may be the publisher profile id (Publishers tab) or the account id (Accounts tab)
+  const [editPubTarget, setEditPubTarget] = useState<{ id: string; name: string } | null>(null);
 
   const { data: q, isLoading } = useQuery({ queryKey: ["admin-queue"], queryFn: () => api<Queue>("/api/admin/queue") });
   const { data: cats } = useQuery({ queryKey: ["categories"], queryFn: () => api<Cat[]>("/api/categories") });
@@ -313,6 +315,15 @@ export function AdminView() {
                   <Button
                     size="sm"
                     variant="outline"
+                    className="gap-1"
+                    aria-label={`Edit publisher profile of ${p.companyName}`}
+                    onClick={() => setEditPubTarget({ id: p.id, name: p.companyName })}
+                  >
+                    <Pencil className="h-4 w-4" /> Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
                     className="gap-1 text-red-700"
                     onClick={() => setRejectTarget({ id: p.id, title: p.companyName })}
                   >
@@ -483,6 +494,17 @@ export function AdminView() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {a.role === "PUBLISHER" && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-black/40 hover:text-black"
+                      aria-label={`Edit publisher profile of ${a.name}`}
+                      onClick={() => setEditPubTarget({ id: a.id, name: a.companyName || a.name })}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
                   <Button
                     size="icon"
                     variant="ghost"
@@ -554,6 +576,7 @@ export function AdminView() {
       <RejectDialog target={rejectTarget} onClose={() => setRejectTarget(null)} onConfirm={(reason) => review.mutate({ type: "publisher", id: rejectTarget!.id, action: "reject", reason })} />
       <ConfirmDialog target={confirm} onClose={() => setConfirm(null)} />
       <ResetPasswordDialog target={resetTarget} onClose={() => setResetTarget(null)} />
+      <PublisherProfileEditor target={editPubTarget} onClose={() => setEditPubTarget(null)} onChanged={invalidateAll} />
     </div>
   );
 }
@@ -704,6 +727,187 @@ function RejectDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* ---------------- admin editor: fix a publisher's profile, logos and thumbnails ---------------- */
+
+type AdminPubDetail = {
+  user: { id: string; name: string; email: string; role: string } | null;
+  publisher: {
+    id: string; userId: string; companyName: string; contactEmail: string;
+    about: string | null; logoImageId: string | null; status: string; rejectionReason: string | null;
+  };
+  magazines: {
+    id: string; name: string; logoImageId: string; frequency: string | null; featured: boolean;
+    category: { id: string; name: string } | null;
+    editions: { id: string; title: string; issueNumber: string | null; thumbnailImageId: string; flipbookUrl: string; publishedAt: string }[];
+  }[];
+};
+
+/** Opens the publisher editor: fetches the profile, magazines and editions and
+ *  lets the admin replace a wrong logo or edition image in one place. */
+function PublisherProfileEditor({
+  target, onClose, onChanged,
+}: { target: { id: string; name: string } | null; onClose: () => void; onChanged: () => void }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["admin-publisher", target?.id],
+    queryFn: () => api<AdminPubDetail>(`/api/admin/publishers/${target!.id}`),
+    enabled: !!target,
+  });
+  if (!target) return null;
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Edit publisher — {target.name}</DialogTitle>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="h-40 animate-pulse rounded-xl bg-muted" />
+        ) : error || !data ? (
+          <p className="rounded-xl bg-muted/60 px-4 py-6 text-center text-sm text-black/55">
+            This account has no publisher profile yet — promote it from Admin → Accounts first.
+          </p>
+        ) : (
+          <PublisherProfileForm detail={data} onClose={onClose} onChanged={onChanged} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PublisherProfileForm({
+  detail, onClose, onChanged,
+}: { detail: AdminPubDetail; onClose: () => void; onChanged: () => void }) {
+  const qc = useQueryClient();
+  const p = detail.publisher;
+  const [companyName, setCompanyName] = useState(p.companyName);
+  const [contactEmail, setContactEmail] = useState(p.contactEmail);
+  const [about, setAbout] = useState(p.about || "");
+  const [logoId, setLogoId] = useState(p.logoImageId || "");
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["admin-publisher", p.userId] });
+    qc.invalidateQueries({ queryKey: ["admin-publisher", p.id] });
+    onChanged();
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      withBusy("Saving profile…", () =>
+        patch(`/api/admin/publishers/${p.id}`, { companyName, contactEmail, about, logoImageId: logoId || null })
+      ),
+    onSuccess: () => { toast.success("Publisher profile updated."); refresh(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const setMagLogo = useMutation({
+    mutationFn: (b: { magId: string; imageId: string }) =>
+      withBusy("Replacing logo…", () => patch(`/api/magazines/${b.magId}`, { logoImageId: b.imageId })),
+    onSuccess: () => { toast.success("Magazine logo replaced."); refresh(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const setThumb = useMutation({
+    mutationFn: (b: { edId: string; imageId: string }) =>
+      withBusy("Replacing image…", () => patch(`/api/editions/${b.edId}`, { thumbnailImageId: b.imageId })),
+    onSuccess: () => { toast.success("Edition image replaced."); refresh(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* --- company profile --- */}
+      <div className="space-y-3 rounded-xl bg-muted/40 p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Company profile</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label>Company / publication name</Label>
+            <Input value={companyName} onChange={(e) => setCompanyName(e.target.value)} className="bg-white" />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Contact email</Label>
+            <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} className="bg-white" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label>About</Label>
+          <Textarea value={about} onChange={(e) => setAbout(e.target.value)} className="bg-white min-h-[64px]" />
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted/60 ring-1 ring-black/10">
+            {logoId ? <img src={imgSrc(logoId)} alt="publisher logo" className="h-full w-full object-contain" /> : <Building2 className="h-5 w-5 text-black/35" />}
+          </div>
+          <UploadButton
+            kind="company-logo"
+            square
+            maxBytes={1024 * 1024}
+            label={logoId ? "Replace logo" : "Upload logo"}
+            onUploaded={(r) => { setLogoId(r.id); toast.success("Logo uploaded — press Save to apply it."); }}
+          />
+          <span className="text-[11px] leading-tight text-black/45">Square, PNG / JPG / WebP, max 1 MB.</span>
+        </div>
+        <div className="flex justify-end">
+          <Button onClick={() => save.mutate()} disabled={save.isPending || companyName.trim().length < 2}>Save profile</Button>
+        </div>
+      </div>
+
+      {/* --- magazines: brand logos --- */}
+      <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Magazines &amp; editions</p>
+      <p className="text-xs text-black/55">
+        Replace a wrong magazine logo or edition cover image. Changes go live immediately.
+      </p>
+      {detail.magazines.length === 0 && (
+        <p className="rounded-xl bg-muted/60 px-4 py-5 text-center text-sm text-black/50">This publisher has no magazines yet.</p>
+      )}
+      <ul className="space-y-3">
+        {detail.magazines.map((m) => (
+          <li key={m.id} className="space-y-2.5 rounded-xl bg-white/85 p-3 ring-1 ring-black/10">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted/60 ring-1 ring-black/10">
+                <img src={imgSrc(m.logoImageId, "/icons/icon-192.png")} alt="" className="h-full w-full object-contain" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-black">{m.name}</p>
+                <p className="truncate text-xs text-black/50">
+                  {m.category?.name || "No category"}{m.frequency ? ` · ${m.frequency}` : ""}
+                  {` · ${m.editions.length} edition${m.editions.length === 1 ? "" : "s"}`}
+                </p>
+              </div>
+              <UploadButton
+                kind="magazine-logo"
+                square
+                maxBytes={1024 * 1024}
+                label="Replace logo"
+                onUploaded={(r) => setMagLogo.mutate({ magId: m.id, imageId: r.id })}
+              />
+            </div>
+            {m.editions.length > 0 && (
+              <ul className="divide-y divide-black/5 rounded-lg border border-black/5">
+                {m.editions.map((e) => (
+                  <li key={e.id} className="flex flex-wrap items-center gap-3 px-2.5 py-2">
+                    <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
+                      <img src={imgSrc(e.thumbnailImageId, "/icons/icon-192.png")} alt="" className="h-full w-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-black">{e.title}</p>
+                      <p className="truncate text-xs text-black/45">{e.issueNumber ? `issue ${e.issueNumber} · ` : ""}{fmtDate(e.publishedAt)}</p>
+                    </div>
+                    <UploadButton
+                      kind="edition"
+                      maxBytes={1024 * 1024}
+                      label="Replace image"
+                      onUploaded={(r) => setThumb.mutate({ edId: e.id, imageId: r.id })}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end">
+        <Button variant="outline" onClick={onClose}>Close</Button>
+      </div>
+    </div>
   );
 }
 
