@@ -37,7 +37,7 @@ type AdminMag = {
 };
 type PageRow = { slug: string; title: string; content: string; updatedAt: string };
 type AdminNotif = {
-  id: string; title: string; body: string; read: boolean; createdAt: string;
+  id: string; title: string; body: string; imageId?: string | null; read: boolean; createdAt: string;
   user: { name: string; email: string; role: string };
 };
 type AdRow = {
@@ -1256,6 +1256,7 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [imageId, setImageId] = useState<string | null>(null);
 
   const mode = target === "users" ? "users" : target.startsWith("role:") ? "role" : "all";
   const role = target.startsWith("role:") ? target.slice(5) : undefined;
@@ -1274,12 +1275,14 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
           mode,
           role,
           userIds: [...picked],
+          imageId: imageId || undefined,
         })
       ),
     onSuccess: (r) => {
       toast.success(`Notification sent to ${r.sent} user${r.sent === 1 ? "" : "s"}.`);
       setTitle("");
       setBody("");
+      setImageId(null);
       setPicked(new Set());
       setFilter("");
       qc.invalidateQueries({ queryKey: ["admin-notifications"] });
@@ -1386,6 +1389,35 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
           />
           <p className="text-right text-[11px] text-black/40">{body.length}/2000</p>
         </div>
+
+        {/* marketing image: shown in-app and as the big picture in the tray */}
+        <div className="space-y-1.5">
+          <Label className="text-xs text-black/60">Image (optional)</Label>
+          {imageId ? (
+            <div className="flex items-center gap-3 rounded-xl bg-white p-2 ring-1 ring-black/10">
+              <img
+                src={imgSrc(imageId)}
+                alt="Notification attachment preview"
+                className="h-16 w-28 shrink-0 rounded-lg object-cover ring-1 ring-black/10"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-black">Attached</p>
+                <p className="text-xs text-black/50">Shows in full at the top of every alert and as the big picture in the notification tray.</p>
+              </div>
+              <Button size="sm" variant="ghost" className="text-black/45 hover:text-red-600" onClick={() => setImageId(null)}>
+                Remove
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <UploadButton kind="notification" label="Attach image" onUploaded={(r) => setImageId(r.id)} />
+              <p className="text-[11px] text-black/45">
+                Readers see the whole image — full alert width, nothing cropped. Wide banners (about 2:1, e.g. 1200×600) also look best in the phone's system tray.
+              </p>
+            </div>
+          )}
+        </div>
+
         <Button className="gap-1.5" disabled={!canSend || send.isPending} onClick={() => send.mutate()}>
           <Send className="h-4 w-4" /> Send notification
         </Button>
@@ -1400,6 +1432,14 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
             {recent.map((n) => (
               <li key={n.id} className="px-4 py-3">
                 <div className="flex items-center gap-2">
+                  {n.imageId && (
+                    <img
+                      src={imgSrc(n.imageId)}
+                      alt=""
+                      loading="lazy"
+                      className="h-9 w-14 shrink-0 rounded-md object-cover ring-1 ring-black/10"
+                    />
+                  )}
                   <p className="min-w-0 flex-1 truncate text-sm font-semibold text-black">{n.title}</p>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${n.read ? "bg-black/5 text-black/50" : "bg-emerald-100 text-emerald-800"}`}>
                     {n.read ? "read" : "new"}

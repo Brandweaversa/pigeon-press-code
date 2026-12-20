@@ -179,7 +179,7 @@ function PushNotificationsCard() {
   );
 }
 
-type Notif = { id: string; title: string; body: string; read: boolean; createdAt: string };
+type Notif = { id: string; title: string; body: string; imageId?: string | null; read: boolean; createdAt: string };
 
 /** Swipe-left-to-delete wrapper for a notification row on touch devices.
  *  Dragging the card left reveals a red delete area; releasing past the
@@ -372,6 +372,16 @@ export function AlertsView() {
                   </Button>
                 </div>
                 <p className="mt-1 text-sm text-black/65">{n.body}</p>
+                {n.imageId && (
+                  <img
+                    src={imgSrc(n.imageId)}
+                    alt=""
+                    loading="lazy"
+                    // Marketing banner shown IN FULL: full width of the alert,
+                    // natural aspect ratio, never cropped.
+                    className="mt-2 h-auto w-full rounded-xl ring-1 ring-black/10"
+                  />
+                )}
               </SwipeDeleteRow>
             ))}
           </ul>

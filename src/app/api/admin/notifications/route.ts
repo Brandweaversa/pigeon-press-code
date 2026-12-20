@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
-import { notifyUsers } from "@/lib/push";
+import { notifyUsers, siteOrigin, imageUrl } from "@/lib/push";
 
 const ROLES = ["READER", "PUBLISHER", "ADMIN"];
 
@@ -19,6 +19,7 @@ export async function GET() {
       id: n.id,
       title: n.title,
       body: n.body,
+      imageId: n.imageId,
       read: n.read,
       createdAt: n.createdAt,
       user: n.user,
@@ -27,7 +28,10 @@ export async function GET() {
 }
 
 /** POST /api/admin/notifications — send a notification to users.
- *  Body: { title, body, mode: "all" | "role" | "users", role?, userIds? } */
+ *  Body: { title, body, mode: "all" | "role" | "users", role?, userIds?, imageId? }
+ *  An optional marketing image (uploaded via /api/images kind=notification) is
+ *  stored on every in-app notification and, as its public URL, displayed by
+ *  Android/Chrome as the big picture in the expanded notification tray. */
 export async function POST(req: NextRequest) {
   const { res } = await auth(["ADMIN"]);
   if (res) return res;
@@ -42,6 +46,19 @@ export async function POST(req: NextRequest) {
   const body = String(payload.body ?? "").trim();
   if (title.length < 1 || title.length > 120) return bad("Title is required (max 120 characters).");
   if (body.length < 1 || body.length > 2000) return bad("Message is required (max 2000 characters).");
+
+  // Optional attached image: must reference an uploaded image. Its absolute
+  // URL goes to the devices (the OS fetches it when rendering the tray) and
+  // the id is persisted on the in-app rows.
+  const rawImageId = String(payload.imageId ?? "").trim();
+  let imageId: string | undefined;
+  let image: string | undefined;
+  if (rawImageId) {
+    const img = await db.image.findUnique({ where: { id: rawImageId }, select: { id: true } });
+    if (!img) return bad("Attached image not found — upload it again.");
+    imageId = img.id;
+    image = imageUrl(siteOrigin(req), img.id);
+  }
 
   const mode = String(payload.mode ?? "");
   const where =
@@ -58,13 +75,13 @@ export async function POST(req: NextRequest) {
     if (!ids.length) return bad("Select at least one user.");
     const found = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true } });
     if (!found.length) return bad("None of the selected users exist.");
-    await notifyUsers(found.map((u) => u.id), { title, body });
+    await notifyUsers(found.map((u) => u.id), { title, body, imageId, image });
     return ok({ sent: found.length });
   }
 
   // all / role: resolve recipients first so the admin gets an accurate "sent" figure.
   const recipients = await db.user.findMany({ where, select: { id: true } });
   if (!recipients.length) return bad("No users match this target.");
-  await notifyUsers(recipients.map((u) => u.id), { title, body });
+  await notifyUsers(recipients.map((u) => u.id), { title, body, imageId, image });
   return ok({ sent: recipients.length });
 }

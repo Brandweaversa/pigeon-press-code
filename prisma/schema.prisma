@@ -138,6 +138,11 @@ model Notification {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     String
   body      String   @db.Text
+  // Optional marketing banner attached by the admin. Shown in-app and, via
+  // its public /api/images URL, as the big image in the system tray. The
+  // notification survives the image being deleted (SetNull).
+  imageId   String?
+  image     Image?   @relation(fields: [imageId], references: [id], onDelete: SetNull)
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 }
@@ -167,7 +172,8 @@ model Image {
   data      Bytes
   createdAt DateTime   @default(now())
 
-  adBanners AdBanner[]
+  adBanners     AdBanner[]
+  notifications Notification[]
 }
 
 model Setting {

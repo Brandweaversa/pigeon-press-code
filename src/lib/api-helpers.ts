@@ -29,12 +29,13 @@ export function isHttpUrl(u: string) {
 
 /* ---------------- image uploads ---------------- */
 
-export const UPLOAD_KINDS = ["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon", "ad-banner"] as const;
+export const UPLOAD_KINDS = ["magazine-logo", "edition", "company-logo", "brand-logo", "background", "icon", "ad-banner", "notification"] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
 
-/** Which roles may upload which kind of image. Design assets are admin-only. */
+/** Which roles may upload which kind of image. Design assets and marketing
+ *  notification banners are admin-only. */
 export function canUploadKind(role: string, kind: string): boolean {
-  if (kind === "background" || kind === "icon" || kind === "brand-logo" || kind === "ad-banner") return role === "ADMIN";
+  if (kind === "background" || kind === "icon" || kind === "brand-logo" || kind === "ad-banner" || kind === "notification") return role === "ADMIN";
   return role === "PUBLISHER" || role === "ADMIN"; // magazine-logo, edition, company-logo
 }
 

@@ -93,6 +93,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         title: `New edition: ${mag.name}`,
         body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} is ready to read.`,
         image,
+        imageId: thumbnailImageId,
       }
     );
   }
@@ -108,6 +109,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           title: `Edition live: ${mag.name}`,
           body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} was published by ${mag.publisher.companyName} and is now visible to readers.`,
           image,
+          imageId: thumbnailImageId,
         }
       );
     }

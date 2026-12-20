@@ -27,7 +27,17 @@ export async function getVapidKeys(): Promise<{ publicKey: string; privateKey: s
   return cachedKeys;
 }
 
-export type PushPayload = { title: string; body: string; url?: string; image?: string };
+export type PushPayload = {
+  title: string;
+  body: string;
+  url?: string;
+  /** Absolute image URL fetched by the device and shown as the big preview
+   *  in the expanded system tray (Android/Chrome, Firefox). */
+  image?: string;
+  /** Stored image id persisted on the in-app Notification rows so the alerts
+   *  screen can show the same visual. Stripped from the device payload. */
+  imageId?: string;
+};
 
 /** Public origin of this deployment, used for links and images inside push
  *  payloads (those are fetched by the device, not the app). NEXTAUTH_URL is
@@ -90,7 +100,8 @@ export async function sendPush(userIds: string[], payload: PushPayload) {
 
 /** Create the in-app notifications AND fire the matching system push.
  *  Replaces a bare db.notification.createMany at every call site so both
- *  channels always stay in sync. */
+ *  channels always stay in sync. When a marketing image is attached (imageId),
+ *  every in-app row carries it and the tray payload carries its public URL. */
 export async function notifyUsers(
   users: string[] | { userId: string }[],
   n: PushPayload
@@ -99,12 +110,15 @@ export async function notifyUsers(
   for (const u of users) ids.push(typeof u === "string" ? u : u.userId);
   const recipients = [...new Set(ids)].filter(Boolean);
   if (!recipients.length) return;
+  const { imageId, ...payload } = n; // imageId is app-side only
   try {
-    await db.notification.createMany({ data: recipients.map((userId) => ({ userId, title: n.title, body: n.body })) });
+    await db.notification.createMany({
+      data: recipients.map((userId) => ({ userId, title: n.title, body: n.body, imageId: imageId ?? null })),
+    });
   } catch {
     // even the in-app rows are best-effort
   }
-  await sendPush(recipients, n);
+  await sendPush(recipients, payload);
 }
 
 /** notifyUsers for a single recipient. */
