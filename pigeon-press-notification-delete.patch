@@ -1,0 +1,313 @@
+diff --git a/src/app/api/notifications/route.ts b/src/app/api/notifications/route.ts
+index 1806ca0..27d7bb9 100644
+--- a/src/app/api/notifications/route.ts
++++ b/src/app/api/notifications/route.ts
+@@ -1,6 +1,6 @@
+ import { NextRequest } from "next/server";
+ import { db } from "@/lib/db";
+-import { auth, ok } from "@/lib/api-helpers";
++import { auth, ok, bad } from "@/lib/api-helpers";
+ 
+ /** GET /api/notifications — the user's notifications + unread count. */
+ export async function GET() {
+@@ -39,3 +39,52 @@ export async function POST(req: NextRequest) {
+   const unread = await db.notification.count({ where: { userId: user!.id, read: false } });
+   return ok({ unread });
+ }
++
++/** DELETE /api/notifications — the signed-in user deletes their own alerts.
++ *  Query:  ?all=true     → remove every notification for this user.
++ *          ?ids=a,b,c    → remove just those (ids belonging to other users are
++ *                          silently skipped — the where clause is always scoped
++ *                          to the caller's userId).
++ *  A JSON body { all?: boolean, ids?: string[] } is also accepted, mirroring
++ *  the POST contract, so clients may use either transport. */
++export async function DELETE(req: NextRequest) {
++  const { user, res } = await auth();
++  if (res) return res;
++
++  let all = false;
++  const ids = new Set<string>();
++  const params = new URL(req.url).searchParams;
++  for (const raw of params.getAll("ids")) {
++    for (const part of raw.split(",")) {
++      const v = part.trim();
++      if (v) ids.add(v);
++    }
++  }
++  if (params.get("all") === "true") all = true;
++  try {
++    const body = (await req.json()) as Record<string, unknown>;
++    if (body.all === true) all = true;
++    if (Array.isArray(body.ids)) {
++      for (const v of body.ids) {
++        const s = String(v).trim();
++        if (s) ids.add(s);
++      }
++    }
++  } catch {
++    // no / invalid body — query params only
++  }
++
++  let deleted = 0;
++  if (all) {
++    deleted = (await db.notification.deleteMany({ where: { userId: user!.id } })).count;
++  } else if (ids.size) {
++    deleted = (await db.notification.deleteMany({
++      where: { userId: user!.id, id: { in: [...ids] } },
++    })).count;
++  } else {
++    return bad("Nothing to delete. Pass ?all=true or ?ids=...");
++  }
++
++  const unread = await db.notification.count({ where: { userId: user!.id, read: false } });
++  return ok({ unread, deleted });
++}
+diff --git a/src/components/views/saved-alerts.tsx b/src/components/views/saved-alerts.tsx
+index fbeaa14..8adddff 100644
+--- a/src/components/views/saved-alerts.tsx
++++ b/src/components/views/saved-alerts.tsx
+@@ -1,10 +1,10 @@
+ "use client";
+ 
+ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+-import { useEffect, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { toast } from "sonner";
+-import { BookmarkX, BellOff, BellRing, LogIn } from "lucide-react";
+-import { api, post, patch } from "@/lib/api";
++import { BookmarkX, BellOff, BellRing, LogIn, Trash2 } from "lucide-react";
++import { api, post, patch, del } from "@/lib/api";
+ import { withBusy } from "@/lib/busy";
+ import { useApp } from "@/lib/store";
+ import { useSession } from "next-auth/react";
+@@ -12,6 +12,7 @@ import { disablePush, enablePush, getPushState, type PushState } from "@/lib/pus
+ import { LogoSkeleton, SectionTitle, EmptyState, fmtDate, imgSrc } from "@/components/shared";
+ import { Button } from "@/components/ui/button";
+ import { Switch } from "@/components/ui/switch";
++import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+ 
+ /* ---------------- Saved (favourites) ---------------- */
+ 
+@@ -180,9 +181,103 @@ function PushNotificationsCard() {
+ 
+ type Notif = { id: string; title: string; body: string; read: boolean; createdAt: string };
+ 
++/** Swipe-left-to-delete wrapper for a notification row on touch devices.
++ *  Dragging the card left reveals a red delete area; releasing past the
++ *  threshold slides the card out and removes the alert, otherwise it springs
++ *  back. The gesture is captured here (stopPropagation) so the app shell's
++ *  tab swipe never reacts to swipes that begin on a notification row. Mouse
++ *  users (and everyone else) still have the trash button inside the card. */
++function SwipeDeleteRow({
++  n, disabled, onDelete, children,
++}: {
++  n: Notif;
++  disabled: boolean;
++  onDelete: (n: Notif) => void;
++  children: React.ReactNode;
++}) {
++  const REVEAL = 88;    // width of the red delete area, px
++  const THRESHOLD = 64; // release distance that commits the delete, px
++  const [offset, setOffset] = useState(0);
++  const [animating, setAnimating] = useState(false);
++  const start = useRef<{ x: number; y: number } | null>(null);
++  const horizontal = useRef(false);
++  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
++
++  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
++
++  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
++    if (disabled) return;
++    e.stopPropagation(); // keep the shell's tab swipe out of this gesture
++    const t = e.touches[0];
++    start.current = { x: t.clientX, y: t.clientY };
++    horizontal.current = false;
++    if (timer.current) clearTimeout(timer.current);
++    setAnimating(false);
++  };
++
++  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
++    const s = start.current;
++    if (!s) return;
++    const t = e.touches[0];
++    const dx = t.clientX - s.x;
++    const dy = t.clientY - s.y;
++    // Commit to the gesture only once it is clearly horizontal, so vertical
++    // scrolling over the list stays untouched.
++    if (!horizontal.current) {
++      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
++      horizontal.current = true;
++    }
++    setOffset(Math.max(-REVEAL - 24, Math.min(0, dx))); // resist past the reveal
++  };
++
++  const onTouchEnd = () => {
++    if (!start.current) return;
++    start.current = null;
++    horizontal.current = false;
++    setAnimating(true);
++    if (offset <= -THRESHOLD) {
++      setOffset(-window.innerWidth); // slide fully out, then remove
++      timer.current = setTimeout(() => onDelete(n), 150);
++    } else {
++      setOffset(0); // spring back
++    }
++  };
++
++  const dragging = offset < 0;
++  return (
++    <li className="relative overflow-hidden rounded-2xl" style={{ touchAction: "pan-y" }}>
++      {/* red delete area revealed behind the card */}
++      <div
++        aria-hidden
++        className={`absolute inset-0 grid place-items-center rounded-2xl bg-red-600 text-white ${animating ? "transition-opacity duration-150" : ""}`}
++        style={{ opacity: dragging ? 1 : 0 }}
++      >
++        <div className="flex flex-col items-center gap-1">
++          <Trash2 className="h-5 w-5" />
++          <span className="text-xs font-semibold">Delete</span>
++        </div>
++      </div>
++      {/* the card itself, sliding */}
++      <div
++        className={`relative rounded-2xl p-4 ring-1 ring-inset ${
++          n.read ? "bg-white/70 ring-black/5" : "bg-primary/5 ring-primary/25"
++        } ${animating ? "transition-transform duration-150 ease-out" : ""}`}
++        style={{ transform: `translateX(${offset}px)`, backgroundColor: dragging ? "#ffffff" : undefined }}
++        onTouchStart={onTouchStart}
++        onTouchMove={onTouchMove}
++        onTouchEnd={onTouchEnd}
++        onTouchCancel={onTouchEnd}
++      >
++        {children}
++      </div>
++    </li>
++  );
++}
++
+ export function AlertsView() {
+   const { data: session } = useSession();
+   const qc = useQueryClient();
++  const [confirmClear, setConfirmClear] = useState(false);
+ 
+   const { data, isLoading } = useQuery({
+     queryKey: ["notifications"],
+@@ -196,6 +291,28 @@ export function AlertsView() {
+     onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+   });
+ 
++  /** Delete one alert. Immediate — like dismissing a notification on a phone. */
++  const removeOne = useMutation({
++    mutationFn: (n: Notif) =>
++      withBusy("Deleting…", () => del<{ unread: number }>(`/api/notifications?ids=${encodeURIComponent(n.id)}`)),
++    onSuccess: () => {
++      qc.invalidateQueries({ queryKey: ["notifications"] });
++      toast.success("Alert deleted.");
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
++  /** Delete every alert at once, behind a confirmation dialog. */
++  const clearAll = useMutation({
++    mutationFn: () => withBusy("Clearing…", () => del<{ unread: number }>("/api/notifications?all=true")),
++    onSuccess: () => {
++      setConfirmClear(false);
++      qc.invalidateQueries({ queryKey: ["notifications"] });
++      toast.success("All alerts cleared.");
++    },
++    onError: (e) => toast.error((e as Error).message),
++  });
++
+   if (!session?.user) {
+     return (
+       <EmptyState
+@@ -214,31 +331,70 @@ export function AlertsView() {
+       <div className="flex items-center justify-between">
+         <SectionTitle sub="New editions and platform updates">{data?.unread ? `${data.unread} unread` : "Alerts"}</SectionTitle>
+         {items.length > 0 && (
+-          <Button size="sm" variant="ghost" onClick={() => markAll.mutate()} className="text-primary">
+-            Mark all read
+-          </Button>
++          <div className="flex items-center gap-1">
++            <Button size="sm" variant="ghost" onClick={() => markAll.mutate()} className="text-primary">
++              Mark all read
++            </Button>
++            <Button
++              size="sm"
++              variant="ghost"
++              onClick={() => setConfirmClear(true)}
++              className="text-black/45 hover:text-red-600"
++              aria-label="Clear all alerts"
++            >
++              <Trash2 className="h-4 w-4" />
++              Clear all
++            </Button>
++          </div>
+         )}
+       </div>
+       <PushNotificationsCard />
+       {items.length === 0 ? (
+         <EmptyState icon={<BellOff className="h-6 w-6" />} title="No alerts yet" hint="Save magazines with notifications on and new editions will show up here." />
+       ) : (
+-        <ul className="space-y-2">
+-          {items.map((n) => (
+-            <li
+-              key={n.id}
+-              className={`rounded-2xl p-4 ring-1 ring-inset ${n.read ? "bg-white/70 ring-black/5" : "bg-primary/5 ring-primary/25"}`}
+-            >
+-              <div className="flex items-baseline gap-2">
+-                <p className="font-semibold text-black">{n.title}</p>
+-                {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="unread" />}
+-                <span className="ml-auto shrink-0 text-xs text-black/45">{fmtDate(n.createdAt)}</span>
+-              </div>
+-              <p className="mt-1 text-sm text-black/65">{n.body}</p>
+-            </li>
+-          ))}
+-        </ul>
++        <>
++          <ul className="space-y-2">
++            {items.map((n) => (
++              <SwipeDeleteRow key={n.id} n={n} disabled={removeOne.isPending} onDelete={(row) => removeOne.mutate(row)}>
++                <div className="flex items-center gap-2">
++                  <p className="min-w-0 truncate font-semibold text-black">{n.title}</p>
++                  {!n.read && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="unread" />}
++                  <span className="ml-auto shrink-0 text-xs text-black/45">{fmtDate(n.createdAt)}</span>
++                  <Button
++                    size="icon"
++                    variant="ghost"
++                    className="h-7 w-7 shrink-0 text-black/35 hover:text-red-600"
++                    onClick={() => removeOne.mutate(n)}
++                    disabled={removeOne.isPending}
++                    aria-label={`Delete alert: ${n.title}`}
++                  >
++                    <Trash2 className="h-4 w-4" />
++                  </Button>
++                </div>
++                <p className="mt-1 text-sm text-black/65">{n.body}</p>
++              </SwipeDeleteRow>
++            ))}
++          </ul>
++          <p className="text-xs text-black/40">Swipe left on an alert to delete it.</p>
++        </>
+       )}
++
++      <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
++        <DialogContent>
++          <DialogHeader>
++            <DialogTitle>Clear all alerts?</DialogTitle>
++          </DialogHeader>
++          <p className="text-sm text-black/65">
++            Every alert in your list is deleted immediately — including unread ones. This cannot be undone.
++          </p>
++          <DialogFooter>
++            <Button variant="outline" onClick={() => setConfirmClear(false)}>Cancel</Button>
++            <Button variant="destructive" onClick={() => clearAll.mutate()} disabled={clearAll.isPending}>
++              Yes, clear all
++            </Button>
++          </DialogFooter>
++        </DialogContent>
++      </Dialog>
+     </div>
+   );
+ }
