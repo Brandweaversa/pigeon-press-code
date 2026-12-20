@@ -1,0 +1,672 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 7684927..61f7346 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -51,7 +51,8 @@ model Publisher {
+   linkedin        String?
+   createdAt       DateTime   @default(now())
+ 
+-  magazines Magazine[]
++  magazines  Magazine[]
++  adBanners  AdBanner[] // sponsored banners this publisher's account is attached to
+ }
+ 
+ model Magazine {
+@@ -193,16 +194,32 @@ model Page {
+ }
+ 
+ /** Sponsored banners managed by the admin; shown in a rotating carousel
+- *  above the Discover feed. */
++ *  above the Discover feed. A banner can be assigned to a publisher (the
++ *  advertiser's Dot54 account) so their click traffic is attributable. */
+ model AdBanner {
+-  id        String   @id @default(cuid())
+-  title     String
+-  imageId   String
+-  image     Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
+-  linkUrl   String?  @db.Text
+-  active    Boolean  @default(true)
+-  sortOrder Int      @default(0) // carousel order, managed by the admin
+-  createdAt DateTime @default(now())
++  id          String    @id @default(cuid())
++  title       String
++  imageId     String
++  image       Image     @relation(fields: [imageId], references: [id], onDelete: Cascade)
++  linkUrl     String?   @db.Text
++  active      Boolean   @default(true)
++  sortOrder   Int       @default(0) // carousel order, managed by the admin
++  publisherId String?
++  publisher   Publisher? @relation(fields: [publisherId], references: [id], onDelete: SetNull)
++  clickCount  Int       @default(0) // incremented by POST /api/ads/:id/click
++  lastClickAt DateTime?
++  createdAt   DateTime  @default(now())
+ 
+   @@index([active, sortOrder])
+ }
++
++/// One row per open app session. Clients heartbeat every 30s; anything seen
++/// in the last 90s counts as "online" for the admin's live pill. Rows older
++/// than an hour are swept opportunistically by the heartbeat endpoint.
++model Presence {
++  sessionId  String   @id
++  lastSeenAt DateTime @default(now())
++  createdAt  DateTime @default(now())
++
++  @@index([lastSeenAt])
++}
+diff --git a/src/app/api/admin/ads/[id]/route.ts b/src/app/api/admin/ads/[id]/route.ts
+index 0dd76e6..1712e3f 100644
+--- a/src/app/api/admin/ads/[id]/route.ts
++++ b/src/app/api/admin/ads/[id]/route.ts
+@@ -5,7 +5,7 @@ import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
+ type Ctx = { params: Promise<{ id: string }> };
+ 
+ /** PATCH /api/admin/ads/:id — edit, show/hide or reorder a banner.
+- *  Body: any of { title, linkUrl, imageId, active, sortOrder } */
++ *  Body: any of { title, linkUrl, imageId, active, sortOrder, publisherId } */
+ export async function PATCH(req: NextRequest, { params }: Ctx) {
+   const { id } = await params;
+   const { res } = await auth(["ADMIN"]);
+@@ -20,7 +20,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
+     return bad("Invalid JSON body.");
+   }
+ 
+-  const data: { title?: string; linkUrl?: string | null; imageId?: string; active?: boolean; sortOrder?: number } = {};
++  const data: {
++    title?: string;
++    linkUrl?: string | null;
++    imageId?: string;
++    active?: boolean;
++    sortOrder?: number;
++    publisherId?: string | null;
++  } = {};
+ 
+   if (body.title !== undefined) {
+     const title = String(body.title).trim();
+@@ -44,6 +51,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
+     if (!Number.isInteger(n) || n < 0) return bad("sortOrder must be a whole number of 0 or more.");
+     data.sortOrder = n;
+   }
++  if (body.publisherId !== undefined) {
++    if (body.publisherId === null || body.publisherId === "") {
++      data.publisherId = null; // clear the assignment
++    } else {
++      const pid = String(body.publisherId).trim();
++      const pub = await db.publisher.findUnique({ where: { id: pid }, select: { id: true } });
++      if (!pub) return bad("Publisher not found — pick one from the list.");
++      data.publisherId = pid;
++    }
++  }
+   if (!Object.keys(data).length) return bad("Nothing to update.");
+ 
+   const updated = await db.adBanner.update({ where: { id }, data });
+diff --git a/src/app/api/admin/ads/clicks/route.ts b/src/app/api/admin/ads/clicks/route.ts
+new file mode 100644
+index 0000000..9c19c20
+--- /dev/null
++++ b/src/app/api/admin/ads/clicks/route.ts
+@@ -0,0 +1,28 @@
++import { db } from "@/lib/db";
++import { auth, ok } from "@/lib/api-helpers";
++
++/** GET /api/admin/ads/clicks — live per-banner click counters, polled by the
++ *  admin's toast feed. Static path wins over the /api/admin/ads/[id] route. */
++export async function GET() {
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  const rows = await db.adBanner.findMany({
++    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
++    select: {
++      id: true,
++      title: true,
++      clickCount: true,
++      lastClickAt: true,
++      publisher: { select: { companyName: true } },
++    },
++  });
++  return ok(
++    rows.map((b) => ({
++      id: b.id,
++      title: b.title,
++      publisher: b.publisher?.companyName ?? null,
++      clicks: b.clickCount,
++      lastClickAt: b.lastClickAt,
++    }))
++  );
++}
+diff --git a/src/app/api/admin/ads/route.ts b/src/app/api/admin/ads/route.ts
+index 31a6611..433808d 100644
+--- a/src/app/api/admin/ads/route.ts
++++ b/src/app/api/admin/ads/route.ts
+@@ -2,17 +2,22 @@ import { NextRequest } from "next/server";
+ import { db } from "@/lib/db";
+ import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
+ 
+-/** GET /api/admin/ads — every banner, including hidden ones, in display order. */
++/** GET /api/admin/ads — every banner, including hidden ones, in display order,
++ *  with the assigned publisher's name and the live click counter. */
+ export async function GET() {
+   const { res } = await auth(["ADMIN"]);
+   if (res) return res;
+   const rows = await db.adBanner.findMany({
+     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
++    include: { publisher: { select: { companyName: true } } },
+   });
+-  return ok(rows);
++  return ok(
++    rows.map(({ publisher, ...b }) => ({ ...b, publisherName: publisher?.companyName ?? null }))
++  );
+ }
+ 
+-/** POST /api/admin/ads — publish a new banner. Body: { title, imageId, linkUrl?, active? } */
++/** POST /api/admin/ads — publish a new banner.
++ *  Body: { title, imageId, linkUrl?, active?, publisherId? } */
+ export async function POST(req: NextRequest) {
+   const { res } = await auth(["ADMIN"]);
+   if (res) return res;
+@@ -26,12 +31,17 @@ export async function POST(req: NextRequest) {
+   const title = String(body.title ?? "").trim();
+   const imageId = String(body.imageId ?? "").trim();
+   const linkUrl = String(body.linkUrl ?? "").trim();
++  const publisherId = String(body.publisherId ?? "").trim();
+   const active = body.active === false ? false : true;
+   if (title.length < 1 || title.length > 120) return bad("Title is required (max 120 characters).");
+   if (!imageId) return bad("Upload a banner image first.");
+   const img = await db.image.findUnique({ where: { id: imageId } });
+   if (!img) return bad("Banner image not found — upload it again.");
+   if (linkUrl && !isHttpUrl(linkUrl)) return bad("Link must be a full URL starting with http:// or https://.");
++  const publisher = publisherId
++    ? await db.publisher.findUnique({ where: { id: publisherId }, select: { id: true, companyName: true } })
++    : null;
++  if (publisherId && !publisher) return bad("Publisher not found — pick one from the list.");
+ 
+   const last = await db.adBanner.aggregate({ _max: { sortOrder: true } });
+   const banner = await db.adBanner.create({
+@@ -40,6 +50,7 @@ export async function POST(req: NextRequest) {
+       imageId,
+       linkUrl: linkUrl || null,
+       active,
++      publisherId: publisher?.id ?? null,
+       sortOrder: (last._max.sortOrder ?? 0) + 1,
+     },
+   });
+@@ -50,6 +61,8 @@ export async function POST(req: NextRequest) {
+       imageId: banner.imageId,
+       linkUrl: banner.linkUrl,
+       active: banner.active,
++      publisherId: banner.publisherId,
++      publisherName: publisher?.companyName ?? null,
+       sortOrder: banner.sortOrder,
+       createdAt: banner.createdAt,
+     },
+diff --git a/src/app/api/admin/presence/route.ts b/src/app/api/admin/presence/route.ts
+new file mode 100644
+index 0000000..93de51c
+--- /dev/null
++++ b/src/app/api/admin/presence/route.ts
+@@ -0,0 +1,13 @@
++import { db } from "@/lib/db";
++import { auth, ok } from "@/lib/api-helpers";
++
++/** GET /api/admin/presence — how many app sessions are online right now
++ *  (heartbeat seen within the last 90 seconds). */
++export async function GET() {
++  const { res } = await auth(["ADMIN"]);
++  if (res) return res;
++  const online = await db.presence.count({
++    where: { lastSeenAt: { gte: new Date(Date.now() - 90_000) } },
++  });
++  return ok({ online });
++}
+diff --git a/src/app/api/ads/[id]/click/route.ts b/src/app/api/ads/[id]/click/route.ts
+new file mode 100644
+index 0000000..5b7710a
+--- /dev/null
++++ b/src/app/api/ads/[id]/click/route.ts
+@@ -0,0 +1,20 @@
++import { NextRequest } from "next/server";
++import { db } from "@/lib/db";
++import { ok, bad } from "@/lib/api-helpers";
++
++type Ctx = { params: Promise<{ id: string }> };
++
++/** POST /api/ads/:id/click — a reader tapped a banner. Fire-and-forget from
++ *  the carousel (navigator.sendBeacon / keepalive fetch), so it must not
++ *  require auth or do anything slow. Increments the banner's click counter
++ *  that powers the admin's live click toasts and per-client reporting. */
++export async function POST(_req: NextRequest, { params }: Ctx) {
++  const { id } = await params;
++  const banner = await db.adBanner.findUnique({ where: { id }, select: { id: true } });
++  if (!banner) return bad("Banner not found.", 404);
++  await db.adBanner.update({
++    where: { id },
++    data: { clickCount: { increment: 1 }, lastClickAt: new Date() },
++  });
++  return ok({ ok: true });
++}
+diff --git a/src/app/api/presence/route.ts b/src/app/api/presence/route.ts
+new file mode 100644
+index 0000000..ada8eb0
+--- /dev/null
++++ b/src/app/api/presence/route.ts
+@@ -0,0 +1,31 @@
++import { NextRequest } from "next/server";
++import { db } from "@/lib/db";
++import { ok, bad } from "@/lib/api-helpers";
++
++/** POST /api/presence — anonymous session heartbeat from every open app.
++ *  Body: { sessionId }. Keeps lastSeenAt fresh so the admin's "users online"
++ *  pill can count sessions seen in the last 90 seconds. */
++export async function POST(req: NextRequest) {
++  let body: Record<string, unknown>;
++  try {
++    body = (await req.json()) as Record<string, unknown>;
++  } catch {
++    return bad("Invalid JSON body.");
++  }
++  const sessionId = String(body.sessionId ?? "").trim();
++  if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) return bad("Invalid session id.");
++
++  const now = new Date();
++  await db.presence.upsert({
++    where: { sessionId },
++    update: { lastSeenAt: now },
++    create: { sessionId, lastSeenAt: now },
++  });
++
++  // Opportunistic sweep (~1 in 20 heartbeats) of rows idle for over an hour
++  // keeps the table small without a cron job.
++  if (Math.random() < 0.05) {
++    await db.presence.deleteMany({ where: { lastSeenAt: { lt: new Date(now.getTime() - 3_600_000) } } });
++  }
++  return ok({ ok: true });
++}
+diff --git a/src/components/ad-banner-carousel.tsx b/src/components/ad-banner-carousel.tsx
+index 3c4dd61..7ff87ff 100644
+--- a/src/components/ad-banner-carousel.tsx
++++ b/src/components/ad-banner-carousel.tsx
+@@ -13,6 +13,21 @@ type Ad = { id: string; title: string; imageId: string; linkUrl: string | null }
+ 
+ const SLIDE_MS = 500;
+ 
++/** Count a banner tap on the server. sendBeacon survives the page handing the
++ *  visitor over to the browser/custom tab, which a plain fetch would not. */
++function trackClick(id: string) {
++  const url = `/api/ads/${id}/click`;
++  try {
++    if (navigator.sendBeacon) {
++      navigator.sendBeacon(url);
++      return;
++    }
++  } catch {
++    // fall through to keepalive fetch
++  }
++  fetch(url, { method: "POST", keepalive: true }).catch(() => {});
++}
++
+ /** Rotating sponsored banners shown above the Discover feed. Infinite loop,
+  *  slide transition, swipe + arrow + dot navigation. Corner radius and the
+  *  seconds per slide come from the ads design settings. Renders nothing
+@@ -139,8 +154,18 @@ export function AdBannerCarousel() {
+               >
+                 {ad.linkUrl ? (
+                   // openExternal keeps the native new tab in a browser and
+-                  // makes the tap actually open in the installed app (TWA).
+-                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block" onClick={(e) => openExternal(e, ad.linkUrl!)}>
++                  // makes the tap actually open in the installed app (TWA);
++                  // trackClick logs the tap for the admin's live click feed.
++                  <a
++                    href={ad.linkUrl}
++                    target="_blank"
++                    rel="noopener noreferrer"
++                    className="block"
++                    onClick={(e) => {
++                      trackClick(ad.id);
++                      openExternal(e, ad.linkUrl!);
++                    }}
++                  >
+                     {inner}
+                   </a>
+                 ) : (
+diff --git a/src/components/app-shell.tsx b/src/components/app-shell.tsx
+index d8e99e1..270eac4 100644
+--- a/src/components/app-shell.tsx
++++ b/src/components/app-shell.tsx
+@@ -9,6 +9,7 @@ import { useApp, type NavState, type ViewName } from "@/lib/store";
+ import { useLiveSettings } from "@/components/use-live-settings";
+ import { splashLogoPx } from "@/lib/settingsClient";
+ import { imgSrc } from "@/components/shared";
++import { AdminLiveHub, PresenceBeacon } from "@/components/live-widgets";
+ import { BusyOverlay } from "@/components/ui/busy-overlay";
+ import { cn } from "@/lib/utils";
+ import { useState, useEffect, useRef } from "react";
+@@ -428,6 +429,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
+       </AnimatePresence>
+       {/* busy glass overlay (Saving… / Deleting… / …) */}
+       <BusyOverlay />
++
++      {/* session heartbeat for everyone; click toasts + online pill for admins */}
++      <PresenceBeacon />
++      {user?.role === "ADMIN" && <AdminLiveHub />}
+     </div>
+   );
+ }
+diff --git a/src/components/live-widgets.tsx b/src/components/live-widgets.tsx
+new file mode 100644
+index 0000000..aa6395d
+--- /dev/null
++++ b/src/components/live-widgets.tsx
+@@ -0,0 +1,125 @@
++"use client";
++
++import { useEffect, useRef } from "react";
++import { useQuery } from "@tanstack/react-query";
++import { toast } from "sonner";
++import { MousePointerClick } from "lucide-react";
++import { api } from "@/lib/api";
++
++const HEARTBEAT_MS = 30_000; // session heartbeat cadence
++const ONLINE_WINDOW_MS = 90_000; // server-side: heartbeat newer than this = online
++const CLICK_POLL_MS = 15_000; // how often the admin hears about banner clicks
++const ONLINE_POLL_MS = 30_000; // how often the online pill refreshes
++
++/** Stable per-install session id used for the online-users count. */
++function getSessionId(): string {
++  const KEY = "dot54_sid";
++  try {
++    let sid = localStorage.getItem(KEY);
++    if (!sid || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
++      sid =
++        typeof crypto !== "undefined" && "randomUUID" in crypto
++          ? crypto.randomUUID().replace(/-/g, "")
++          : Math.random().toString(36).slice(2) + Date.now().toString(36);
++      localStorage.setItem(KEY, sid);
++    }
++    return sid;
++  } catch {
++    // Storage blocked (private mode) — a per-page-load session still counts.
++    return "anon" + Math.random().toString(36).slice(2, 12);
++  }
++}
++
++/** Heartbeat every open app sends so admins can see how many users are
++ *  online. Runs for every visitor (no sign-in needed), pauses while the
++ *  app is in the background, and beats immediately on return. */
++export function PresenceBeacon() {
++  useEffect(() => {
++    const sid = getSessionId();
++    let stopped = false;
++    const beat = () => {
++      if (stopped || document.visibilityState === "hidden") return;
++      fetch("/api/presence", {
++        method: "POST",
++        headers: { "Content-Type": "application/json" },
++        body: JSON.stringify({ sessionId: sid }),
++        keepalive: true,
++      }).catch(() => {});
++    };
++    beat();
++    const timer = setInterval(beat, HEARTBEAT_MS);
++    const onVisible = () => {
++      if (document.visibilityState === "visible") beat();
++    };
++    document.addEventListener("visibilitychange", onVisible);
++    return () => {
++      stopped = true;
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", onVisible);
++    };
++  }, []);
++  return null;
++}
++
++type ClickRow = {
++  id: string;
++  title: string;
++  publisher: string | null;
++  clicks: number;
++  lastClickAt: string | null;
++};
++
++/** The admin's live nerve centre: a sticky "N online" pill plus a toast
++ *  whenever a reader clicks a sponsored banner, showing the banner's client
++ *  and the running total for that client's banner. */
++export function AdminLiveHub() {
++  const { data: clickRows } = useQuery({
++    queryKey: ["admin-ad-clicks"],
++    queryFn: () => api<ClickRow[]>("/api/admin/ads/clicks"),
++    refetchInterval: CLICK_POLL_MS,
++  });
++
++  // Diff each poll against the previous counts — every banner whose total
++  // went up since the last check earns one toast.
++  const lastClicks = useRef<Map<string, number> | null>(null);
++  useEffect(() => {
++    if (!clickRows) return;
++    const prev = lastClicks.current;
++    for (const r of clickRows) {
++      if (prev && r.clicks > (prev.get(r.id) ?? 0)) {
++        toast(`“${r.title}” clicked`, {
++          description: `${r.publisher ? `${r.publisher} · ` : ""}${r.clicks} click${r.clicks === 1 ? "" : "s"} in total`,
++          icon: <MousePointerClick className="h-4 w-4 text-primary" />,
++          duration: 6000,
++        });
++      }
++    }
++    lastClicks.current = new Map(clickRows.map((r) => [r.id, r.clicks]));
++  }, [clickRows]);
++
++  const { data: presence } = useQuery({
++    queryKey: ["admin-presence"],
++    queryFn: () => api<{ online: number }>("/api/admin/presence"),
++    refetchInterval: ONLINE_POLL_MS,
++  });
++
++  return (
++    // Sticky pill, above the mobile tab bar / floating on desktop. Every open
++    // app heartbeats (PresenceBeacon), the server counts heartbeats in the
++    // last ONLINE_WINDOW_MS.
++    <div
++      className="pointer-events-none fixed bottom-[74px] right-3 z-40 md:bottom-5 md:right-5"
++      title={`Users with the app open in the last ${Math.round(ONLINE_WINDOW_MS / 1000)} seconds`}
++      aria-live="polite"
++    >
++      <div className="flex items-center gap-2 rounded-full bg-white/90 py-1.5 pl-2.5 pr-3.5 shadow-md ring-1 ring-black/10 backdrop-blur">
++        <span className="relative flex h-2.5 w-2.5">
++          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
++          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
++        </span>
++        <span className="text-xs font-bold text-black">{presence ? presence.online : "—"}</span>
++        <span className="text-xs font-medium text-black/55">online</span>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/views/admin.tsx b/src/components/views/admin.tsx
+index 7af8aed..a74f38a 100644
+--- a/src/components/views/admin.tsx
++++ b/src/components/views/admin.tsx
+@@ -43,6 +43,8 @@ type AdminNotif = {
+ type AdRow = {
+   id: string; title: string; imageId: string; linkUrl: string | null;
+   active: boolean; sortOrder: number; createdAt: string;
++  publisherId: string | null; publisherName: string | null;
++  clickCount: number; lastClickAt: string | null;
+ };
+ 
+ type Overview = {
+@@ -553,7 +555,7 @@ export function AdminView() {
+ 
+         {/* ------- ads: publish and manage sponsored banners ------- */}
+         <TabsContent value="ads">
+-          <AdsAdmin />
++          <AdsAdmin publishers={ov?.publishers ?? []} />
+         </TabsContent>
+ 
+         {/* ------- notifications: compose + send to users ------- */}
+@@ -912,13 +914,15 @@ function PublisherProfileForm({
+ }
+ 
+ /** Publish and manage the sponsored banners that rotate above Discover. */
+-function AdsAdmin() {
++function AdsAdmin({ publishers }: { publishers: Overview["publishers"] }) {
+   const qc = useQueryClient();
+   const settings = useLiveSettings();
+-  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads") });
++  // Polled so the per-banner click counters tick live while this tab is open.
++  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads"), refetchInterval: 15_000 });
+ 
+   const [title, setTitle] = useState("");
+   const [linkUrl, setLinkUrl] = useState("");
++  const [pubId, setPubId] = useState("none"); // "none" = no client (house banner)
+   const [pendingImage, setPendingImage] = useState<{ id: string; url: string } | null>(null);
+   // null = the admin has not touched the slider yet — show the live server value
+   const [radius, setRadius] = useState<number | null>(null);
+@@ -937,12 +941,18 @@ function AdsAdmin() {
+   const create = useMutation({
+     mutationFn: () =>
+       withBusy("Publishing banner…", () =>
+-        post("/api/admin/ads", { title: title.trim(), imageId: pendingImage!.id, linkUrl: linkUrl.trim() })
++        post("/api/admin/ads", {
++          title: title.trim(),
++          imageId: pendingImage!.id,
++          linkUrl: linkUrl.trim(),
++          publisherId: pubId === "none" ? null : pubId,
++        })
+       ),
+     onSuccess: () => {
+       toast.success("Banner published — it now rotates above Discover.");
+       setTitle("");
+       setLinkUrl("");
++      setPubId("none");
+       setPendingImage(null);
+       invalidate();
+     },
+@@ -1017,6 +1027,23 @@ function AdsAdmin() {
+               className="bg-white"
+               aria-label="Banner link URL"
+             />
++            <div className="space-y-1">
++              <Label className="text-xs text-black/60">Client (publisher) — optional, for click reporting</Label>
++              <Select value={pubId} onValueChange={setPubId}>
++                <SelectTrigger className="bg-white" aria-label="Client publisher for this banner">
++                  <SelectValue placeholder="Assign a client" />
++                </SelectTrigger>
++                <SelectContent>
++                  <SelectItem value="none">No client (house banner)</SelectItem>
++                  {publishers.map((p) => (
++                    <SelectItem key={p.id} value={p.id}>
++                      {p.companyName}
++                      {p.status !== "APPROVED" ? ` (${p.status.toLowerCase()})` : ""}
++                    </SelectItem>
++                  ))}
++                </SelectContent>
++              </Select>
++            </div>
+             <div className="flex flex-wrap items-center gap-2">
+               {pendingImage && (
+                 <Button size="sm" variant="ghost" onClick={() => setPendingImage(null)}>
+@@ -1084,6 +1111,15 @@ function AdsAdmin() {
+                   <p className="truncate text-xs text-black/50">
+                     {b.linkUrl ? b.linkUrl.replace(/^https?:\/\//, "") : "No link"} · #{i + 1} in rotation
+                   </p>
++                  <p className="truncate text-xs text-black/50">
++                    {b.publisherName ? (
++                      <>Client: <span className="font-semibold text-black/70">{b.publisherName}</span></>
++                    ) : (
++                      "No client assigned"
++                    )}{" "}
++                    · <span className="font-semibold text-black/70">{b.clickCount}</span> click{b.clickCount === 1 ? "" : "s"}
++                    {b.lastClickAt ? ` · last ${fmtDate(b.lastClickAt)}` : ""}
++                  </p>
+                 </div>
+                 <div className="flex items-center gap-1">
+                   <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} earlier`} disabled={i === 0} onClick={() => move(b, -1)}>
+@@ -1116,7 +1152,7 @@ function AdsAdmin() {
+         )}
+       </div>
+ 
+-      <EditAdDialog banner={editing} onClose={() => setEditing(null)} />
++      <EditAdDialog banner={editing} publishers={publishers} onClose={() => setEditing(null)} />
+       <ConfirmDialog
+         target={confirmDel ? { title: `Delete “${confirmDel.title}”?`, body: "The banner is removed from the carousel immediately. Its image is deleted too.", run: () => remove.mutate(confirmDel.id) } : null}
+         onClose={() => setConfirmDel(null)}
+@@ -1125,19 +1161,27 @@ function AdsAdmin() {
+   );
+ }
+ 
+-function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () => void }) {
++function EditAdDialog({ banner, publishers, onClose }: { banner: AdRow | null; publishers: Overview["publishers"]; onClose: () => void }) {
+   const qc = useQueryClient();
+   const [title, setTitle] = useState<string | null>(null);
+   const [linkUrl, setLinkUrl] = useState<string | null>(null);
+   const [imageId, setImageId] = useState<string | null>(null);
++  const [publisherId, setPublisherId] = useState<string | null>(null);
++  const reset = () => {
++    setTitle(null);
++    setLinkUrl(null);
++    setImageId(null);
++    setPublisherId(null);
++  };
+   const t = title ?? banner?.title ?? "";
+   const l = linkUrl ?? banner?.linkUrl ?? "";
+   const img = imageId ?? banner?.imageId ?? "";
++  const pub = publisherId ?? banner?.publisherId ?? null;
+ 
+   const save = useMutation({
+     mutationFn: () =>
+       withBusy("Saving…", () => {
+-        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim() };
++        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim(), publisherId: pub };
+         if (imageId) data.imageId = imageId;
+         return patch("/api/admin/ads/" + banner!.id, data);
+       }),
+@@ -1145,13 +1189,14 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
+       toast.success("Banner updated.");
+       qc.invalidateQueries({ queryKey: ["admin-ads"] });
+       qc.invalidateQueries({ queryKey: ["ads"] });
++      reset();
+       onClose();
+     },
+     onError: (e) => toast.error((e as Error).message),
+   });
+ 
+   return (
+-    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); } }}>
++    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { reset(); onClose(); } }}>
+       <DialogContent>
+         <DialogHeader>
+           <DialogTitle>Edit banner</DialogTitle>
+@@ -1165,6 +1210,23 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
+             <Label className="text-xs text-black/60">Link URL (optional)</Label>
+             <Input value={l} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…" className="bg-white" aria-label="Banner link URL" />
+           </div>
++          <div className="space-y-1">
++            <Label className="text-xs text-black/60">Client (publisher) — for click reporting</Label>
++            <Select value={pub ?? "none"} onValueChange={(v) => setPublisherId(v === "none" ? null : v)}>
++              <SelectTrigger className="bg-white" aria-label="Client publisher">
++                <SelectValue placeholder="Assign a client" />
++              </SelectTrigger>
++              <SelectContent>
++                <SelectItem value="none">No client (house banner)</SelectItem>
++                {publishers.map((p) => (
++                  <SelectItem key={p.id} value={p.id}>
++                    {p.companyName}
++                    {p.status !== "APPROVED" ? ` (${p.status.toLowerCase()})` : ""}
++                  </SelectItem>
++                ))}
++              </SelectContent>
++            </Select>
++          </div>
+           <div className="flex items-center gap-3">
+             <div className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
+               {img && <img src={imgSrc(img)} alt="" className="h-full w-full object-cover" />}
+@@ -1173,7 +1235,7 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
+           </div>
+         </div>
+         <DialogFooter>
+-          <Button variant="outline" onClick={() => { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); }}>Cancel</Button>
++          <Button variant="outline" onClick={() => { reset(); onClose(); }}>Cancel</Button>
+           <Button disabled={save.isPending || t.trim().length === 0} onClick={() => save.mutate()}>Save changes</Button>
+         </DialogFooter>
+       </DialogContent>

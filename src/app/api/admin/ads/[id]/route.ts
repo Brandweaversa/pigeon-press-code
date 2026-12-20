@@ -5,7 +5,7 @@ import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
 type Ctx = { params: Promise<{ id: string }> };
 
 /** PATCH /api/admin/ads/:id — edit, show/hide or reorder a banner.
- *  Body: any of { title, linkUrl, imageId, active, sortOrder } */
+ *  Body: any of { title, linkUrl, imageId, active, sortOrder, publisherId } */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   const { res } = await auth(["ADMIN"]);
@@ -20,7 +20,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     return bad("Invalid JSON body.");
   }
 
-  const data: { title?: string; linkUrl?: string | null; imageId?: string; active?: boolean; sortOrder?: number } = {};
+  const data: {
+    title?: string;
+    linkUrl?: string | null;
+    imageId?: string;
+    active?: boolean;
+    sortOrder?: number;
+    publisherId?: string | null;
+  } = {};
 
   if (body.title !== undefined) {
     const title = String(body.title).trim();
@@ -43,6 +50,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const n = Number(body.sortOrder);
     if (!Number.isInteger(n) || n < 0) return bad("sortOrder must be a whole number of 0 or more.");
     data.sortOrder = n;
+  }
+  if (body.publisherId !== undefined) {
+    if (body.publisherId === null || body.publisherId === "") {
+      data.publisherId = null; // clear the assignment
+    } else {
+      const pid = String(body.publisherId).trim();
+      const pub = await db.publisher.findUnique({ where: { id: pid }, select: { id: true } });
+      if (!pub) return bad("Publisher not found — pick one from the list.");
+      data.publisherId = pid;
+    }
   }
   if (!Object.keys(data).length) return bad("Nothing to update.");
 

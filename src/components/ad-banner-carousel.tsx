@@ -13,6 +13,21 @@ type Ad = { id: string; title: string; imageId: string; linkUrl: string | null }
 
 const SLIDE_MS = 500;
 
+/** Count a banner tap on the server. sendBeacon survives the page handing the
+ *  visitor over to the browser/custom tab, which a plain fetch would not. */
+function trackClick(id: string) {
+  const url = `/api/ads/${id}/click`;
+  try {
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(url);
+      return;
+    }
+  } catch {
+    // fall through to keepalive fetch
+  }
+  fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+}
+
 /** Rotating sponsored banners shown above the Discover feed. Infinite loop,
  *  slide transition, swipe + arrow + dot navigation. Corner radius and the
  *  seconds per slide come from the ads design settings. Renders nothing
@@ -139,8 +154,18 @@ export function AdBannerCarousel() {
               >
                 {ad.linkUrl ? (
                   // openExternal keeps the native new tab in a browser and
-                  // makes the tap actually open in the installed app (TWA).
-                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block" onClick={(e) => openExternal(e, ad.linkUrl!)}>
+                  // makes the tap actually open in the installed app (TWA);
+                  // trackClick logs the tap for the admin's live click feed.
+                  <a
+                    href={ad.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block"
+                    onClick={(e) => {
+                      trackClick(ad.id);
+                      openExternal(e, ad.linkUrl!);
+                    }}
+                  >
                     {inner}
                   </a>
                 ) : (

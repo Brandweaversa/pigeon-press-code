@@ -9,6 +9,7 @@ import { useApp, type NavState, type ViewName } from "@/lib/store";
 import { useLiveSettings } from "@/components/use-live-settings";
 import { splashLogoPx } from "@/lib/settingsClient";
 import { imgSrc } from "@/components/shared";
+import { AdminLiveHub, PresenceBeacon } from "@/components/live-widgets";
 import { BusyOverlay } from "@/components/ui/busy-overlay";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useRef } from "react";
@@ -428,6 +429,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </AnimatePresence>
       {/* busy glass overlay (Saving… / Deleting… / …) */}
       <BusyOverlay />
+
+      {/* session heartbeat for everyone; click toasts + online pill for admins */}
+      <PresenceBeacon />
+      {user?.role === "ADMIN" && <AdminLiveHub />}
     </div>
   );
 }

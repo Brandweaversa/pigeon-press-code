@@ -43,6 +43,8 @@ type AdminNotif = {
 type AdRow = {
   id: string; title: string; imageId: string; linkUrl: string | null;
   active: boolean; sortOrder: number; createdAt: string;
+  publisherId: string | null; publisherName: string | null;
+  clickCount: number; lastClickAt: string | null;
 };
 
 type Overview = {
@@ -553,7 +555,7 @@ export function AdminView() {
 
         {/* ------- ads: publish and manage sponsored banners ------- */}
         <TabsContent value="ads">
-          <AdsAdmin />
+          <AdsAdmin publishers={ov?.publishers ?? []} />
         </TabsContent>
 
         {/* ------- notifications: compose + send to users ------- */}
@@ -912,13 +914,15 @@ function PublisherProfileForm({
 }
 
 /** Publish and manage the sponsored banners that rotate above Discover. */
-function AdsAdmin() {
+function AdsAdmin({ publishers }: { publishers: Overview["publishers"] }) {
   const qc = useQueryClient();
   const settings = useLiveSettings();
-  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads") });
+  // Polled so the per-banner click counters tick live while this tab is open.
+  const { data: ads } = useQuery({ queryKey: ["admin-ads"], queryFn: () => api<AdRow[]>("/api/admin/ads"), refetchInterval: 15_000 });
 
   const [title, setTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
+  const [pubId, setPubId] = useState("none"); // "none" = no client (house banner)
   const [pendingImage, setPendingImage] = useState<{ id: string; url: string } | null>(null);
   // null = the admin has not touched the slider yet — show the live server value
   const [radius, setRadius] = useState<number | null>(null);
@@ -937,12 +941,18 @@ function AdsAdmin() {
   const create = useMutation({
     mutationFn: () =>
       withBusy("Publishing banner…", () =>
-        post("/api/admin/ads", { title: title.trim(), imageId: pendingImage!.id, linkUrl: linkUrl.trim() })
+        post("/api/admin/ads", {
+          title: title.trim(),
+          imageId: pendingImage!.id,
+          linkUrl: linkUrl.trim(),
+          publisherId: pubId === "none" ? null : pubId,
+        })
       ),
     onSuccess: () => {
       toast.success("Banner published — it now rotates above Discover.");
       setTitle("");
       setLinkUrl("");
+      setPubId("none");
       setPendingImage(null);
       invalidate();
     },
@@ -1017,6 +1027,23 @@ function AdsAdmin() {
               className="bg-white"
               aria-label="Banner link URL"
             />
+            <div className="space-y-1">
+              <Label className="text-xs text-black/60">Client (publisher) — optional, for click reporting</Label>
+              <Select value={pubId} onValueChange={setPubId}>
+                <SelectTrigger className="bg-white" aria-label="Client publisher for this banner">
+                  <SelectValue placeholder="Assign a client" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No client (house banner)</SelectItem>
+                  {publishers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.companyName}
+                      {p.status !== "APPROVED" ? ` (${p.status.toLowerCase()})` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {pendingImage && (
                 <Button size="sm" variant="ghost" onClick={() => setPendingImage(null)}>
@@ -1084,6 +1111,15 @@ function AdsAdmin() {
                   <p className="truncate text-xs text-black/50">
                     {b.linkUrl ? b.linkUrl.replace(/^https?:\/\//, "") : "No link"} · #{i + 1} in rotation
                   </p>
+                  <p className="truncate text-xs text-black/50">
+                    {b.publisherName ? (
+                      <>Client: <span className="font-semibold text-black/70">{b.publisherName}</span></>
+                    ) : (
+                      "No client assigned"
+                    )}{" "}
+                    · <span className="font-semibold text-black/70">{b.clickCount}</span> click{b.clickCount === 1 ? "" : "s"}
+                    {b.lastClickAt ? ` · last ${fmtDate(b.lastClickAt)}` : ""}
+                  </p>
                 </div>
                 <div className="flex items-center gap-1">
                   <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Move ${b.title} earlier`} disabled={i === 0} onClick={() => move(b, -1)}>
@@ -1116,7 +1152,7 @@ function AdsAdmin() {
         )}
       </div>
 
-      <EditAdDialog banner={editing} onClose={() => setEditing(null)} />
+      <EditAdDialog banner={editing} publishers={publishers} onClose={() => setEditing(null)} />
       <ConfirmDialog
         target={confirmDel ? { title: `Delete “${confirmDel.title}”?`, body: "The banner is removed from the carousel immediately. Its image is deleted too.", run: () => remove.mutate(confirmDel.id) } : null}
         onClose={() => setConfirmDel(null)}
@@ -1125,19 +1161,27 @@ function AdsAdmin() {
   );
 }
 
-function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () => void }) {
+function EditAdDialog({ banner, publishers, onClose }: { banner: AdRow | null; publishers: Overview["publishers"]; onClose: () => void }) {
   const qc = useQueryClient();
   const [title, setTitle] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const [imageId, setImageId] = useState<string | null>(null);
+  const [publisherId, setPublisherId] = useState<string | null>(null);
+  const reset = () => {
+    setTitle(null);
+    setLinkUrl(null);
+    setImageId(null);
+    setPublisherId(null);
+  };
   const t = title ?? banner?.title ?? "";
   const l = linkUrl ?? banner?.linkUrl ?? "";
   const img = imageId ?? banner?.imageId ?? "";
+  const pub = publisherId ?? banner?.publisherId ?? null;
 
   const save = useMutation({
     mutationFn: () =>
       withBusy("Saving…", () => {
-        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim() };
+        const data: Record<string, unknown> = { title: t.trim(), linkUrl: l.trim(), publisherId: pub };
         if (imageId) data.imageId = imageId;
         return patch("/api/admin/ads/" + banner!.id, data);
       }),
@@ -1145,13 +1189,14 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
       toast.success("Banner updated.");
       qc.invalidateQueries({ queryKey: ["admin-ads"] });
       qc.invalidateQueries({ queryKey: ["ads"] });
+      reset();
       onClose();
     },
     onError: (e) => toast.error((e as Error).message),
   });
 
   return (
-    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); } }}>
+    <Dialog open={!!banner} onOpenChange={(v) => { if (!v) { reset(); onClose(); } }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit banner</DialogTitle>
@@ -1165,6 +1210,23 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
             <Label className="text-xs text-black/60">Link URL (optional)</Label>
             <Input value={l} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://…" className="bg-white" aria-label="Banner link URL" />
           </div>
+          <div className="space-y-1">
+            <Label className="text-xs text-black/60">Client (publisher) — for click reporting</Label>
+            <Select value={pub ?? "none"} onValueChange={(v) => setPublisherId(v === "none" ? null : v)}>
+              <SelectTrigger className="bg-white" aria-label="Client publisher">
+                <SelectValue placeholder="Assign a client" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No client (house banner)</SelectItem>
+                {publishers.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.companyName}
+                    {p.status !== "APPROVED" ? ` (${p.status.toLowerCase()})` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="flex items-center gap-3">
             <div className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted/60 ring-1 ring-black/10">
               {img && <img src={imgSrc(img)} alt="" className="h-full w-full object-cover" />}
@@ -1173,7 +1235,7 @@ function EditAdDialog({ banner, onClose }: { banner: AdRow | null; onClose: () =
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => { setTitle(null); setLinkUrl(null); setImageId(null); onClose(); }}>Cancel</Button>
+          <Button variant="outline" onClick={() => { reset(); onClose(); }}>Cancel</Button>
           <Button disabled={save.isPending || t.trim().length === 0} onClick={() => save.mutate()}>Save changes</Button>
         </DialogFooter>
       </DialogContent>

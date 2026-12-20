@@ -51,7 +51,8 @@ model Publisher {
   linkedin        String?
   createdAt       DateTime   @default(now())
 
-  magazines Magazine[]
+  magazines  Magazine[]
+  adBanners  AdBanner[] // sponsored banners this publisher's account is attached to
 }
 
 model Magazine {
@@ -193,16 +194,32 @@ model Page {
 }
 
 /** Sponsored banners managed by the admin; shown in a rotating carousel
- *  above the Discover feed. */
+ *  above the Discover feed. A banner can be assigned to a publisher (the
+ *  advertiser's Dot54 account) so their click traffic is attributable. */
 model AdBanner {
-  id        String   @id @default(cuid())
-  title     String
-  imageId   String
-  image     Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
-  linkUrl   String?  @db.Text
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0) // carousel order, managed by the admin
-  createdAt DateTime @default(now())
+  id          String    @id @default(cuid())
+  title       String
+  imageId     String
+  image       Image     @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  linkUrl     String?   @db.Text
+  active      Boolean   @default(true)
+  sortOrder   Int       @default(0) // carousel order, managed by the admin
+  publisherId String?
+  publisher   Publisher? @relation(fields: [publisherId], references: [id], onDelete: SetNull)
+  clickCount  Int       @default(0) // incremented by POST /api/ads/:id/click
+  lastClickAt DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([active, sortOrder])
+}
+
+/// One row per open app session. Clients heartbeat every 30s; anything seen
+/// in the last 90s counts as "online" for the admin's live pill. Rows older
+/// than an hour are swept opportunistically by the heartbeat endpoint.
+model Presence {
+  sessionId  String   @id
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([lastSeenAt])
 }
