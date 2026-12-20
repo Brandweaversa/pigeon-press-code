@@ -9,7 +9,7 @@ import { withBusy } from "@/lib/busy";
 import { useApp } from "@/lib/store";
 import { useSession } from "next-auth/react";
 import { disablePush, enablePush, getPushState, type PushState } from "@/lib/pushClient";
-import { LogoSkeleton, SectionTitle, EmptyState, fmtDate, imgSrc } from "@/components/shared";
+import { LogoSkeleton, SectionTitle, EmptyState, fmtDate, imgSrc, openExternal } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -382,6 +382,7 @@ export function AlertsView() {
                       rel="noopener noreferrer"
                       className="mt-2 block"
                       aria-label={`Open link attached to ${n.title}`}
+                      onClick={(e) => openExternal(e, n.linkUrl!)}
                     >
                       <img
                         src={imgSrc(n.imageId)}
@@ -408,6 +409,7 @@ export function AlertsView() {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    onClick={(e) => openExternal(e, n.linkUrl!)}
                   >
                     <ExternalLink className="h-3 w-3" /> Open link
                   </a>

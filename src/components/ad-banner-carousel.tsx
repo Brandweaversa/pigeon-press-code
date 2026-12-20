@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { imgSrc } from "@/components/shared";
+import { imgSrc, openExternal } from "@/components/shared";
 import { useLiveSettings } from "@/components/use-live-settings";
 import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
 
@@ -138,7 +138,9 @@ export function AdBannerCarousel() {
                 aria-hidden={count > 1 && (i === 0 || i === slides.length - 1)}
               >
                 {ad.linkUrl ? (
-                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block">
+                  // openExternal keeps the native new tab in a browser and
+                  // makes the tap actually open in the installed app (TWA).
+                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block" onClick={(e) => openExternal(e, ad.linkUrl!)}>
                     {inner}
                   </a>
                 ) : (

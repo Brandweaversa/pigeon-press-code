@@ -1,0 +1,106 @@
+diff --git a/src/components/ad-banner-carousel.tsx b/src/components/ad-banner-carousel.tsx
+index 382f58d..3c4dd61 100644
+--- a/src/components/ad-banner-carousel.tsx
++++ b/src/components/ad-banner-carousel.tsx
+@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
+ import { ChevronLeft, ChevronRight } from "lucide-react";
+ import { api } from "@/lib/api";
+ import { cn } from "@/lib/utils";
+-import { imgSrc } from "@/components/shared";
++import { imgSrc, openExternal } from "@/components/shared";
+ import { useLiveSettings } from "@/components/use-live-settings";
+ import { adsIntervalSec, adsRadiusPx } from "@/lib/settingsClient";
+ 
+@@ -138,7 +138,9 @@ export function AdBannerCarousel() {
+                 aria-hidden={count > 1 && (i === 0 || i === slides.length - 1)}
+               >
+                 {ad.linkUrl ? (
+-                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block">
++                  // openExternal keeps the native new tab in a browser and
++                  // makes the tap actually open in the installed app (TWA).
++                  <a href={ad.linkUrl} target="_blank" rel="noopener noreferrer" className="block" onClick={(e) => openExternal(e, ad.linkUrl!)}>
+                     {inner}
+                   </a>
+                 ) : (
+diff --git a/src/components/shared.tsx b/src/components/shared.tsx
+index caec365..37b47de 100644
+--- a/src/components/shared.tsx
++++ b/src/components/shared.tsx
+@@ -9,6 +9,40 @@ import { cn } from "@/lib/utils";
+ export const imgSrc = (id?: string | null, fallback = "/icons/logo-mark.png") =>
+   id ? `/api/images/${id}` : fallback;
+ 
++/* ---------------- external links ---------------- */
++
++/** True when the app runs installed: an Android standalone PWA / Trusted Web
++ *  Activity (the Play Store build) or an iOS home-screen web app. */
++function isStandalone(): boolean {
++  if (typeof window === "undefined") return false;
++  return (
++    window.matchMedia?.("(display-mode: standalone)").matches === true ||
++    // iOS Safari only exposes the home-screen flag here
++    (navigator as { standalone?: boolean }).standalone === true
++  );
++}
++
++/** Click handler for anchors that leave the app (ad banners, notification
++ *  attachments, publisher socials). In a normal browser tab it does nothing —
++ *  the anchor's native target="_blank" new-tab behaviour is kept. In the
++ *  installed app new windows cannot be opened: target="_blank" clicks are
++ *  silently dropped there (the Play Store TWA blocks them outright), so the
++ *  click is handled manually — window.open first, and when that returns null
++ *  a same-window navigation, which Chrome hands off to a Custom Tab on top
++ *  of the app; system back returns to where the reader was. The href stays
++ *  on the anchor for middle-click and no-JS. */
++export function openExternal(e: React.MouseEvent<HTMLAnchorElement>, url: string): void {
++  if (!/^https?:\/\//i.test(url)) return; // in-app paths navigate normally
++  if (!isStandalone()) return;            // browser tab — native new tab
++  e.preventDefault();
++  const win = window.open(url, "_blank");
++  if (win) {
++    win.opener = null; // the safety of rel="noopener noreferrer", kept
++  } else {
++    window.location.assign(url); // TWA / blocked popup — navigate in place
++  }
++}
++
+ /* ---------------- magazine cards ---------------- */
+ 
+ export type MagazineCardData = {
+@@ -216,6 +250,7 @@ export function PublisherSocials({ publisher, className }: { publisher: Publishe
+           rel="noopener noreferrer"
+           aria-label={`${publisher.companyName} on ${l.label}`}
+           title={`${l.label}: ${publisher[l.key]}`}
++          onClick={(e) => openExternal(e, publisher[l.key] as string)}
+           className="grid h-8 w-8 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15 transition-colors hover:bg-primary hover:text-white"
+         >
+           <l.icon className="h-4 w-4" />
+diff --git a/src/components/views/saved-alerts.tsx b/src/components/views/saved-alerts.tsx
+index 6c137d4..4f774ae 100644
+--- a/src/components/views/saved-alerts.tsx
++++ b/src/components/views/saved-alerts.tsx
+@@ -9,7 +9,7 @@ import { withBusy } from "@/lib/busy";
+ import { useApp } from "@/lib/store";
+ import { useSession } from "next-auth/react";
+ import { disablePush, enablePush, getPushState, type PushState } from "@/lib/pushClient";
+-import { LogoSkeleton, SectionTitle, EmptyState, fmtDate, imgSrc } from "@/components/shared";
++import { LogoSkeleton, SectionTitle, EmptyState, fmtDate, imgSrc, openExternal } from "@/components/shared";
+ import { Button } from "@/components/ui/button";
+ import { Switch } from "@/components/ui/switch";
+ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+@@ -382,6 +382,7 @@ export function AlertsView() {
+                       rel="noopener noreferrer"
+                       className="mt-2 block"
+                       aria-label={`Open link attached to ${n.title}`}
++                      onClick={(e) => openExternal(e, n.linkUrl!)}
+                     >
+                       <img
+                         src={imgSrc(n.imageId)}
+@@ -408,6 +409,7 @@ export function AlertsView() {
+                     target="_blank"
+                     rel="noopener noreferrer"
+                     className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
++                    onClick={(e) => openExternal(e, n.linkUrl!)}
+                   >
+                     <ExternalLink className="h-3 w-3" /> Open link
+                   </a>

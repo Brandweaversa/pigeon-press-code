@@ -9,6 +9,40 @@ import { cn } from "@/lib/utils";
 export const imgSrc = (id?: string | null, fallback = "/icons/logo-mark.png") =>
   id ? `/api/images/${id}` : fallback;
 
+/* ---------------- external links ---------------- */
+
+/** True when the app runs installed: an Android standalone PWA / Trusted Web
+ *  Activity (the Play Store build) or an iOS home-screen web app. */
+function isStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    // iOS Safari only exposes the home-screen flag here
+    (navigator as { standalone?: boolean }).standalone === true
+  );
+}
+
+/** Click handler for anchors that leave the app (ad banners, notification
+ *  attachments, publisher socials). In a normal browser tab it does nothing —
+ *  the anchor's native target="_blank" new-tab behaviour is kept. In the
+ *  installed app new windows cannot be opened: target="_blank" clicks are
+ *  silently dropped there (the Play Store TWA blocks them outright), so the
+ *  click is handled manually — window.open first, and when that returns null
+ *  a same-window navigation, which Chrome hands off to a Custom Tab on top
+ *  of the app; system back returns to where the reader was. The href stays
+ *  on the anchor for middle-click and no-JS. */
+export function openExternal(e: React.MouseEvent<HTMLAnchorElement>, url: string): void {
+  if (!/^https?:\/\//i.test(url)) return; // in-app paths navigate normally
+  if (!isStandalone()) return;            // browser tab — native new tab
+  e.preventDefault();
+  const win = window.open(url, "_blank");
+  if (win) {
+    win.opener = null; // the safety of rel="noopener noreferrer", kept
+  } else {
+    window.location.assign(url); // TWA / blocked popup — navigate in place
+  }
+}
+
 /* ---------------- magazine cards ---------------- */
 
 export type MagazineCardData = {
@@ -216,6 +250,7 @@ export function PublisherSocials({ publisher, className }: { publisher: Publishe
           rel="noopener noreferrer"
           aria-label={`${publisher.companyName} on ${l.label}`}
           title={`${l.label}: ${publisher[l.key]}`}
+          onClick={(e) => openExternal(e, publisher[l.key] as string)}
           className="grid h-8 w-8 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15 transition-colors hover:bg-primary hover:text-white"
         >
           <l.icon className="h-4 w-4" />
