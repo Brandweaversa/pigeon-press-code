@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { auth, ok, bad } from "@/lib/api-helpers";
+import { auth, ok, bad, isHttpUrl } from "@/lib/api-helpers";
 import { notifyUsers, siteOrigin, imageUrl } from "@/lib/push";
 
 const ROLES = ["READER", "PUBLISHER", "ADMIN"];
@@ -20,6 +20,7 @@ export async function GET() {
       title: n.title,
       body: n.body,
       imageId: n.imageId,
+      linkUrl: n.linkUrl,
       read: n.read,
       createdAt: n.createdAt,
       user: n.user,
@@ -28,10 +29,13 @@ export async function GET() {
 }
 
 /** POST /api/admin/notifications — send a notification to users.
- *  Body: { title, body, mode: "all" | "role" | "users", role?, userIds?, imageId? }
+ *  Body: { title, body, mode: "all" | "role" | "users", role?, userIds?, imageId?, linkUrl? }
  *  An optional marketing image (uploaded via /api/images kind=notification) is
  *  stored on every in-app notification and, as its public URL, displayed by
- *  Android/Chrome as the big picture in the expanded notification tray. */
+ *  Android/Chrome as the big picture in the expanded notification tray.
+ *  An optional linkUrl is stored on the in-app rows (the alerts screen makes
+ *  the attachment clickable) and carried in the push payload so tapping the
+ *  system-tray notification opens that address. */
 export async function POST(req: NextRequest) {
   const { res } = await auth(["ADMIN"]);
   if (res) return res;
@@ -60,6 +64,11 @@ export async function POST(req: NextRequest) {
     image = imageUrl(siteOrigin(req), img.id);
   }
 
+  // Optional tap destination: validated, stored on the in-app rows and sent
+  // in the push payload (notifyUsers maps it to the device url).
+  const linkUrl = String(payload.linkUrl ?? "").trim();
+  if (linkUrl && !isHttpUrl(linkUrl)) return bad("Link must be a full URL starting with http:// or https://.");
+
   const mode = String(payload.mode ?? "");
   const where =
     mode === "all"
@@ -75,13 +84,13 @@ export async function POST(req: NextRequest) {
     if (!ids.length) return bad("Select at least one user.");
     const found = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true } });
     if (!found.length) return bad("None of the selected users exist.");
-    await notifyUsers(found.map((u) => u.id), { title, body, imageId, image });
+    await notifyUsers(found.map((u) => u.id), { title, body, imageId, image, linkUrl: linkUrl || undefined });
     return ok({ sent: found.length });
   }
 
   // all / role: resolve recipients first so the admin gets an accurate "sent" figure.
   const recipients = await db.user.findMany({ where, select: { id: true } });
   if (!recipients.length) return bad("No users match this target.");
-  await notifyUsers(recipients.map((u) => u.id), { title, body, imageId, image });
+  await notifyUsers(recipients.map((u) => u.id), { title, body, imageId, image, linkUrl: linkUrl || undefined });
   return ok({ sent: recipients.length });
 }

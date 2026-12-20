@@ -4,7 +4,7 @@
    - brand icons (/icons/): cache-first (precached at install)
    - everything else same-origin GET: cache hit if present, else live network
    - /api/* (auth, editions, settings…): always live — never cached here */
-const CACHE = "pigeon-press-v2";
+const CACHE = "pigeon-press-v3";
 const OFFLINE_URL = "/offline";
 const PRECACHE = [
   OFFLINE_URL,
@@ -74,8 +74,10 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-64.png",
-      image: data.image, // edition thumbnail — big preview in the expanded tray
+      image: data.image, // edition thumbnail / marketing banner — big preview in the expanded tray
       tag: "pigeon-press",
+      // Tapping the notification opens this address (relative paths stay in
+      // the app; absolute http(s) URLs may leave it — e.g. a sponsor's site).
       data: { url: data.url || "/" },
     })
   );
@@ -83,13 +85,42 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/";
+  // Resolve against the origin so relative payload urls ("/magazine/x") work;
+  // absolute ones pass through untouched.
+  let target;
+  try {
+    target = new URL(
+      (event.notification.data && event.notification.data.url) || "/",
+      self.location.origin
+    );
+  } catch {
+    target = new URL("/", self.location.origin);
+  }
+  const sameOrigin = target.origin === self.location.origin;
+  const inApp = sameOrigin ? target.pathname + target.search + target.hash : target.href;
+
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    (async () => {
+      // Off-site destinations cannot be reached by focusing our own window —
+      // always open them in a new one.
+      if (!sameOrigin) return self.clients.openWindow(target.href);
+      // Same-origin: reuse an open app window (focus + navigate) so the reader
+      // doesn't end up with a stack of duplicate tabs; none open → open one.
+      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of clientList) {
-        if (client.url.startsWith(self.location.origin) && "focus" in client) return client.focus();
+        if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          await client.focus();
+          if (inApp !== "/") {
+            try {
+              await client.navigate(inApp);
+            } catch {
+              await self.clients.openWindow(inApp); // e.g. client navigated away mid-click
+            }
+          }
+          return;
+        }
       }
-      return self.clients.openWindow(url);
-    })
+      return self.clients.openWindow(inApp);
+    })()
   );
 });

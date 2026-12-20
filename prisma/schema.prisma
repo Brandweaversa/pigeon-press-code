@@ -143,6 +143,10 @@ model Notification {
   // notification survives the image being deleted (SetNull).
   imageId   String?
   image     Image?   @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  // Optional destination opened when the reader taps the notification —
+  // from the device's system tray (push payload url) and in-app (the
+  // attached image / alert card link it to this address).
+  linkUrl   String?  @db.Text
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 }

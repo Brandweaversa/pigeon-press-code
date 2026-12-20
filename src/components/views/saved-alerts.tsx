@@ -3,7 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { BookmarkX, BellOff, BellRing, LogIn, Trash2 } from "lucide-react";
+import { BookmarkX, BellOff, BellRing, ExternalLink, LogIn, Trash2 } from "lucide-react";
 import { api, post, patch, del } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
 import { useApp } from "@/lib/store";
@@ -179,7 +179,7 @@ function PushNotificationsCard() {
   );
 }
 
-type Notif = { id: string; title: string; body: string; imageId?: string | null; read: boolean; createdAt: string };
+type Notif = { id: string; title: string; body: string; imageId?: string | null; linkUrl?: string | null; read: boolean; createdAt: string };
 
 /** Swipe-left-to-delete wrapper for a notification row on touch devices.
  *  Dragging the card left reveals a red delete area; releasing past the
@@ -372,15 +372,45 @@ export function AlertsView() {
                   </Button>
                 </div>
                 <p className="mt-1 text-sm text-black/65">{n.body}</p>
-                {n.imageId && (
-                  <img
-                    src={imgSrc(n.imageId)}
-                    alt=""
-                    loading="lazy"
-                    // Marketing banner shown IN FULL: full width of the alert,
-                    // natural aspect ratio, never cropped.
-                    className="mt-2 h-auto w-full rounded-xl ring-1 ring-black/10"
-                  />
+                {n.imageId &&
+                  (n.linkUrl ? (
+                    // The attachment doubles as the tap target: it opens the
+                    // destination the admin set when sending the alert.
+                    <a
+                      href={n.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 block"
+                      aria-label={`Open link attached to ${n.title}`}
+                    >
+                      <img
+                        src={imgSrc(n.imageId)}
+                        alt=""
+                        loading="lazy"
+                        // Marketing banner shown IN FULL: full width of the
+                        // alert, natural aspect ratio, never cropped.
+                        className="h-auto w-full rounded-xl ring-1 ring-black/10"
+                      />
+                    </a>
+                  ) : (
+                    <img
+                      src={imgSrc(n.imageId)}
+                      alt=""
+                      loading="lazy"
+                      // Marketing banner shown IN FULL: full width of the alert,
+                      // natural aspect ratio, never cropped.
+                      className="mt-2 h-auto w-full rounded-xl ring-1 ring-black/10"
+                    />
+                  ))}
+                {n.linkUrl && (
+                  <a
+                    href={n.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" /> Open link
+                  </a>
                 )}
               </SwipeDeleteRow>
             ))}

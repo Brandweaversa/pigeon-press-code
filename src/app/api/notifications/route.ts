@@ -14,7 +14,7 @@ export async function GET() {
   const unread = await db.notification.count({ where: { userId: user!.id, read: false } });
   return ok({
     unread,
-    items: list.map((n) => ({ id: n.id, title: n.title, body: n.body, imageId: n.imageId, read: n.read, createdAt: n.createdAt })),
+    items: list.map((n) => ({ id: n.id, title: n.title, body: n.body, imageId: n.imageId, linkUrl: n.linkUrl, read: n.read, createdAt: n.createdAt })),
   });
 }
 

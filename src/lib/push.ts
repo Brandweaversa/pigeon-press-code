@@ -37,6 +37,10 @@ export type PushPayload = {
   /** Stored image id persisted on the in-app Notification rows so the alerts
    *  screen can show the same visual. Stripped from the device payload. */
   imageId?: string;
+  /** Destination persisted on the in-app Notification rows and, unless an
+   *  explicit url is given, also sent as the device payload's url so tapping
+   *  the tray notification opens it. Stripped from the device payload itself. */
+  linkUrl?: string;
 };
 
 /** Public origin of this deployment, used for links and images inside push
@@ -101,7 +105,10 @@ export async function sendPush(userIds: string[], payload: PushPayload) {
 /** Create the in-app notifications AND fire the matching system push.
  *  Replaces a bare db.notification.createMany at every call site so both
  *  channels always stay in sync. When a marketing image is attached (imageId),
- *  every in-app row carries it and the tray payload carries its public URL. */
+ *  every in-app row carries it and the tray payload carries its public URL.
+ *  A linkUrl is stored on every in-app row (the alerts screen links the
+ *  attachment there) and doubles as the tray payload's url when the caller
+ *  did not set one — so tapping the notification opens the destination. */
 export async function notifyUsers(
   users: string[] | { userId: string }[],
   n: PushPayload
@@ -110,10 +117,10 @@ export async function notifyUsers(
   for (const u of users) ids.push(typeof u === "string" ? u : u.userId);
   const recipients = [...new Set(ids)].filter(Boolean);
   if (!recipients.length) return;
-  const { imageId, ...payload } = n; // imageId is app-side only
+  const { imageId, linkUrl, ...payload } = n; // imageId / linkUrl are app-side only
   try {
     await db.notification.createMany({
-      data: recipients.map((userId) => ({ userId, title: n.title, body: n.body, imageId: imageId ?? null })),
+      data: recipients.map((userId) => ({ userId, title: n.title, body: n.body, imageId: imageId ?? null, linkUrl: linkUrl ?? null })),
     });
   } catch (err) {
     // The in-app rows are best-effort — the push still goes out below. But a
@@ -122,7 +129,7 @@ export async function notifyUsers(
     // otherwise looks like a successful send with an empty alerts list.
     console.error("notifyUsers: could not store in-app notifications:", err);
   }
-  await sendPush(recipients, payload);
+  await sendPush(recipients, { ...payload, url: payload.url ?? linkUrl });
 }
 
 /** notifyUsers for a single recipient. */

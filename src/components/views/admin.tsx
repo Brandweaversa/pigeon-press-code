@@ -37,7 +37,7 @@ type AdminMag = {
 };
 type PageRow = { slug: string; title: string; content: string; updatedAt: string };
 type AdminNotif = {
-  id: string; title: string; body: string; imageId?: string | null; read: boolean; createdAt: string;
+  id: string; title: string; body: string; imageId?: string | null; linkUrl?: string | null; read: boolean; createdAt: string;
   user: { name: string; email: string; role: string };
 };
 type AdRow = {
@@ -1257,6 +1257,7 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [imageId, setImageId] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState("");
 
   const mode = target === "users" ? "users" : target.startsWith("role:") ? "role" : "all";
   const role = target.startsWith("role:") ? target.slice(5) : undefined;
@@ -1276,6 +1277,7 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
           role,
           userIds: [...picked],
           imageId: imageId || undefined,
+          linkUrl: linkUrl.trim() || undefined,
         })
       ),
     onSuccess: (r) => {
@@ -1283,6 +1285,7 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
       setTitle("");
       setBody("");
       setImageId(null);
+      setLinkUrl("");
       setPicked(new Set());
       setFilter("");
       qc.invalidateQueries({ queryKey: ["admin-notifications"] });
@@ -1418,6 +1421,20 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
           )}
         </div>
 
+        <div className="space-y-1.5">
+          <Label className="text-xs text-black/60">Tap destination (optional)</Label>
+          <Input
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="Where tapping the notification goes, e.g. https://example.com/promo"
+            className="bg-white"
+            aria-label="Notification link URL"
+          />
+          <p className="text-[11px] text-black/45">
+            Full URL starting with http:// or https://. Tapping the notification in the phone's tray — and the attached image in the in-app alerts list — opens this address. Without it, tapping the tray notification simply opens the app.
+          </p>
+        </div>
+
         <Button className="gap-1.5" disabled={!canSend || send.isPending} onClick={() => send.mutate()}>
           <Send className="h-4 w-4" /> Send notification
         </Button>
@@ -1447,6 +1464,9 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
                   <span className="shrink-0 text-xs text-black/45">{fmtDate(n.createdAt)}</span>
                 </div>
                 <p className="mt-0.5 line-clamp-2 text-xs text-black/60">{n.body}</p>
+                {n.linkUrl && (
+                  <p className="mt-0.5 truncate text-xs text-primary">↳ taps open {n.linkUrl}</p>
+                )}
                 <p className="mt-0.5 truncate text-xs text-black/45">
                   to {n.user.name} · {n.user.email} · {n.user.role}
                 </p>
