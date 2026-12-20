@@ -74,6 +74,7 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-64.png",
+      image: data.image, // edition thumbnail — big preview in the expanded tray
       tag: "pigeon-press",
       data: { url: data.url || "/" },
     })

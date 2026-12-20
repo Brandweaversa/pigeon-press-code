@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import { db } from "@/lib/db";
+import type { NextRequest } from "next/server";
 
 /** VAPID identity for the server's push messages. Subject can be overridden
  *  with PIGEON_PUSH_SUBJECT; keys are generated once and persisted in the
@@ -26,7 +27,35 @@ export async function getVapidKeys(): Promise<{ publicKey: string; privateKey: s
   return cachedKeys;
 }
 
-export type PushPayload = { title: string; body: string; url?: string };
+export type PushPayload = { title: string; body: string; url?: string; image?: string };
+
+/** Public origin of this deployment, used for links and images inside push
+ *  payloads (those are fetched by the device, not the app). NEXTAUTH_URL is
+ *  the canonical origin; behind a proxy the forwarded host is used, and the
+ *  request URL itself is the last resort. */
+export function siteOrigin(req?: NextRequest): string {
+  const env = process.env.NEXTAUTH_URL || process.env.PIGEON_SITE_URL;
+  if (env) return env.replace(/\/+$/, "");
+  if (req) {
+    const proto = req.headers.get("x-forwarded-proto");
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    if (host) return `${proto || "https"}://${host}`;
+    try {
+      const origin = new URL(req.url).origin;
+      if (origin && origin !== "null") return origin;
+    } catch {
+      // unparseable request URL — leave empty, payload just omits the image
+    }
+  }
+  return "";
+}
+
+/** Absolute public URL for a stored image. The OS fetches notification
+ *  images itself — /api/images is public and immutably cached, so that
+ *  works without a session. */
+export function imageUrl(origin: string, imageId: string): string | undefined {
+  return origin && imageId ? `${origin}/api/images/${imageId}` : undefined;
+}
 
 /** Send a Web Push message to every device of the given users. Android shows
  *  these in the system tray even when the app is closed. Best-effort: failures
@@ -64,7 +93,7 @@ export async function sendPush(userIds: string[], payload: PushPayload) {
  *  channels always stay in sync. */
 export async function notifyUsers(
   users: string[] | { userId: string }[],
-  n: { title: string; body: string; url?: string }
+  n: PushPayload
 ) {
   const ids: string[] = [];
   for (const u of users) ids.push(typeof u === "string" ? u : u.userId);
@@ -79,6 +108,6 @@ export async function notifyUsers(
 }
 
 /** notifyUsers for a single recipient. */
-export async function notifyUser(userId: string, n: { title: string; body: string; url?: string }) {
+export async function notifyUser(userId: string, n: PushPayload) {
   await notifyUsers([userId], n);
 }

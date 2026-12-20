@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
 import { parsePeriodInput, sortByPeriodDesc } from "@/lib/period";
-import { notifyUsers } from "@/lib/push";
+import { notifyUsers, imageUrl, siteOrigin } from "@/lib/push";
 
 /** GET /api/magazines/:id/editions — editions in chronological order:
  *  frequency placement (year + period) first, legacy editions by publish date. */
@@ -81,14 +81,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
 
-  // notify readers who favourite-followed this magazine (in-app + system push)
+  // notify readers who favourite-followed this magazine (in-app + system push).
+  // The push carries the edition thumbnail as the big preview image; Android
+  // fetches it from the public /api/images endpoint when it renders the tray.
   const favs = await db.favourite.findMany({ where: { magazineId: id, notify: true }, select: { userId: true } });
+  const image = imageUrl(siteOrigin(req), thumbnailImageId);
   if (favs.length) {
     await notifyUsers(
       favs.map((f) => f.userId),
       {
         title: `New edition: ${mag.name}`,
         body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} is ready to read.`,
+        image,
       }
     );
   }
@@ -103,6 +107,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         {
           title: `Edition live: ${mag.name}`,
           body: `${ed.title}${ed.issueNumber ? ` (${ed.issueNumber})` : ""} was published by ${mag.publisher.companyName} and is now visible to readers.`,
+          image,
         }
       );
     }
