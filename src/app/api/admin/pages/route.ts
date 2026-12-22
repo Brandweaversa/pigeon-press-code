@@ -2,9 +2,9 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { auth, ok, bad } from "@/lib/api-helpers";
 
-const SLUGS = ["terms", "privacy"];
+const SLUGS = ["terms-of-use", "terms", "privacy"];
 
-/** PUT /api/admin/pages — edit Terms & Conditions / Privacy Policy. */
+/** PUT /api/admin/pages — edit Terms of Use / Terms & Conditions / Privacy Policy. */
 export async function PUT(req: NextRequest) {
   const { res } = await auth(["ADMIN"]);
   if (res) return res;

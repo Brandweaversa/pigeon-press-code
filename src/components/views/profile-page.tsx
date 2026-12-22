@@ -40,6 +40,7 @@ export function ProfileView() {
   };
 
   // Legal pages barely change — keep them warm for 5 minutes.
+  const { data: termsOfUse } = useQuery({ queryKey: ["page", "terms-of-use"], queryFn: () => api<PageData>("/api/pages/terms-of-use"), staleTime: 300_000 });
   const { data: terms } = useQuery({ queryKey: ["page", "terms"], queryFn: () => api<PageData>("/api/pages/terms"), staleTime: 300_000 });
   const { data: privacy } = useQuery({ queryKey: ["page", "privacy"], queryFn: () => api<PageData>("/api/pages/privacy"), staleTime: 300_000 });
 
@@ -53,6 +54,9 @@ export function ProfileView() {
         <p className="text-sm text-black/55">Sign in to save favourites, get alerts, or publish your own magazines.</p>
         <Button className="w-full" onClick={() => push({ name: "auth" })}>Sign in or create account</Button>
         <div className="grid grid-cols-2 gap-2 pt-2">
+          <Button variant="outline" className="gap-2" onClick={() => push({ name: "page", params: { slug: "terms-of-use", title: termsOfUse?.title || "Terms of Use" } })}>
+            <FileText className="h-4 w-4" /> Terms of Use
+          </Button>
           <Button variant="outline" className="gap-2" onClick={() => push({ name: "page", params: { slug: "terms", title: terms?.title || "Terms" } })}>
             <FileText className="h-4 w-4" /> Terms
           </Button>
@@ -100,6 +104,14 @@ export function ProfileView() {
             <span className="flex-1 font-medium text-black">Admin console</span>
           </button>
         )}
+        <button
+          onClick={() => push({ name: "page", params: { slug: "terms-of-use", title: termsOfUse?.title || "Terms of Use" } })}
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
+        >
+          <FileText className="h-5 w-5 text-black/60" />
+          <span className="flex-1 font-medium text-black">Terms of Use</span>
+          <span className="text-xs text-black/40">{termsOfUse ? `updated ${fmtDate(termsOfUse.updatedAt)}` : ""}</span>
+        </button>
         <button
           onClick={() => push({ name: "page", params: { slug: "terms", title: terms?.title || "Terms" } })}
           className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"

@@ -1542,10 +1542,12 @@ function NotificationsAdmin({ accounts }: { accounts: Overview["accounts"] }) {
 }
 
 function PagesAdmin() {
+  const { data: termsOfUse } = useQuery({ queryKey: ["page", "terms-of-use"], queryFn: () => api<PageRow>("/api/pages/terms-of-use") });
   const { data: terms } = useQuery({ queryKey: ["page", "terms"], queryFn: () => api<PageRow>("/api/pages/terms") });
   const { data: privacy } = useQuery({ queryKey: ["page", "privacy"], queryFn: () => api<PageRow>("/api/pages/privacy") });
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      <PageEditor slug="terms-of-use" label="Terms of Use" row={termsOfUse} />
       <PageEditor slug="terms" label="Terms and Conditions" row={terms} />
       <PageEditor slug="privacy" label="Privacy Policy" row={privacy} />
     </div>

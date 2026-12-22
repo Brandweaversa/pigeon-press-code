@@ -47,6 +47,39 @@ async function main() {
 
   // ---- legal pages ----
   await db.page.upsert({
+    where: { slug: "terms-of-use" },
+    update: {},
+    create: {
+      slug: "terms-of-use",
+      title: "Terms of Use",
+      content: [
+        "TERMS OF USE",
+        "",
+        "1. Acceptance",
+        "By accessing or using Dot54, you agree to these Terms of Use and to our other applicable policies. If you do not agree, do not use the Platform.",
+        "",
+        "2. Permitted use",
+        "You may use Dot54 to discover publications, save magazines, receive relevant notifications, and read content made available through the Platform. You may not misuse, disrupt, reverse engineer, scrape, or attempt to gain unauthorised access to the service.",
+        "",
+        "3. Accounts",
+        "You are responsible for maintaining the confidentiality of your account credentials and for activity performed through your account. Provide accurate information and notify the Platform if you believe your account has been compromised.",
+        "",
+        "4. Content",
+        "Publishers are responsible for the publications they submit. Do not publish or share material that infringes third-party rights or violates applicable law.",
+        "",
+        "5. Availability",
+        "The Platform may change, suspend, or discontinue features. We may remove content or restrict access when reasonably necessary to protect users, publishers, or the service.",
+        "",
+        "6. Termination",
+        "You may stop using Dot54 at any time. Access may be suspended or terminated for conduct that violates these Terms or applicable law.",
+        "",
+        "7. Changes",
+        "These Terms of Use may be updated from time to time. Continued use after an update constitutes acceptance of the revised Terms.",
+      ].join("\n"),
+    },
+  });
+
+  await db.page.upsert({
     where: { slug: "terms" },
     update: {},
     create: {
