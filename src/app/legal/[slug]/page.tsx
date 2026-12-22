@@ -48,6 +48,19 @@ export default async function LegalPage({
         <div className="mt-8 whitespace-pre-wrap rounded-2xl bg-white p-6 text-base leading-7 text-black/80 shadow-sm ring-1 ring-black/10">
           {page.content}
         </div>
+        {slug === "privacy" && (
+          <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-5">
+            <h2 className="font-semibold text-red-900">Request account deletion</h2>
+            <p className="mt-1 text-sm leading-6 text-red-800">
+              You can request deletion of your account and associated personal data from our
+              {" "}
+              <Link href="/account/delete" className="font-semibold underline">
+                account deletion page
+              </Link>
+              .
+            </p>
+          </div>
+        )}
       </article>
     </main>
   );

@@ -146,7 +146,7 @@ async function main() {
         "We do not sell or share personal information with third parties. No subscription or payment data exists on the Platform because the service is free.",
         "",
         "7. Your rights",
-        "You may request correction or deletion of your account and personal data at any time. Publisher content already published may be unpublished on request.",
+        "You may request correction or deletion of your account and personal data at any time. To request deletion, use the account deletion page at https://pac.pigeoncomms.co.za/account/delete. Publisher content already published may be unpublished on request.",
         "",
         "8. Changes",
         "This policy may be updated from time to time; the latest version is always available on this page.",

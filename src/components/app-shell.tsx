@@ -359,6 +359,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/legal/privacy" className="hover:text-primary">Privacy Policy</Link>
         <Link href="/legal/terms" className="hover:text-primary">Terms and Conditions</Link>
         <Link href="/legal/terms-of-use" className="hover:text-primary">Terms of Use</Link>
+        <Link href="/account/delete" className="hover:text-primary">Delete Account</Link>
       </footer>
 
       {/* mobile tab bar */}
