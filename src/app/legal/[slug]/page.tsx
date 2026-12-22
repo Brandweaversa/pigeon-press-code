@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-const LEGAL_PAGES = ["privacy", "terms-of-use"] as const;
+const LEGAL_PAGES = ["privacy", "terms", "terms-of-use"] as const;
 type LegalSlug = (typeof LEGAL_PAGES)[number];
 
 async function getLegalPage(slug: string) {
@@ -37,6 +37,7 @@ export default async function LegalPage({
       <nav className="mb-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-primary">
         <Link href="/">Dot54</Link>
         <Link href="/legal/privacy">Privacy Policy</Link>
+        <Link href="/legal/terms">Terms and Conditions</Link>
         <Link href="/legal/terms-of-use">Terms of Use</Link>
       </nav>
       <article>

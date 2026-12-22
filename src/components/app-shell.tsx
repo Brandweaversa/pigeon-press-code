@@ -1,6 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Compass, LibraryBig, Bookmark, Bell, UserRound, BookOpenText, ShieldCheck, X, ChevronLeft } from "lucide-react";
@@ -353,6 +354,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-x-5 gap-y-2 px-4 pb-24 text-xs text-black/55 md:justify-start md:pl-20 md:pb-6">
+        <Link href="/legal/privacy" className="hover:text-primary">Privacy Policy</Link>
+        <Link href="/legal/terms" className="hover:text-primary">Terms and Conditions</Link>
+        <Link href="/legal/terms-of-use" className="hover:text-primary">Terms of Use</Link>
+      </footer>
 
       {/* mobile tab bar */}
       <nav
