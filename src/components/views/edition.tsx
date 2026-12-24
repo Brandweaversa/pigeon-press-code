@@ -99,7 +99,7 @@ export function EditionView({ id }: { id: string }) {
   }
 
   const open = () =>
-    openReader({ url: ed.flipbookUrl, title: ed.title, magazine: ed.magazine.name });
+    openReader({ url: ed.flipbookUrl, title: ed.title, magazine: ed.magazine.name, publisher: ed.publisher.companyName });
   const openEdition = (editionId: string) => push({ name: "edition", params: { id: editionId } });
 
   return (

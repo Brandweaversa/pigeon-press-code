@@ -1,0 +1,128 @@
+diff --git a/src/app/contact/page.tsx b/src/app/contact/page.tsx
+new file mode 100644
+index 0000000..232dff0
+--- /dev/null
++++ b/src/app/contact/page.tsx
+@@ -0,0 +1,98 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++
++export const metadata: Metadata = {
++  title: "Contact Us",
++  description: "Contact Dot54 — how to reach the Dot54 team by email or phone.",
++};
++
++/**
++ * Public "Contact us" page (Google Play requirement: the app must expose a
++ * clearly visible contact page with an email address and/or phone number —
++ * social media links alone do not satisfy the News policy).
++ *
++ * Kept static (no DB dependency) so it always renders, even if the database
++ * is unreachable.
++ */
++export default function ContactPage() {
++  return (
++    <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10 sm:px-8">
++      <nav className="mb-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-primary">
++        <Link href="/">Dot54</Link>
++        <Link href="/legal/privacy">Privacy Policy</Link>
++        <Link href="/legal/terms">Terms and Conditions</Link>
++        <Link href="/legal/terms-of-use">Terms of Use</Link>
++      </nav>
++
++      <article>
++        <h1 className="text-3xl font-bold tracking-tight">Contact us</h1>
++        <p className="mt-3 text-base leading-7 text-black/70">
++          Questions, feedback, press enquiries or help with your Dot54 account?
++          Our team is available Monday to Friday, 08:00–17:00 (SAST), and we aim
++          to respond to all messages within two business days.
++        </p>
++
++        <div className="mt-8 space-y-4">
++          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/10">
++            <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Company</p>
++            <p className="mt-1 text-base font-bold text-black">
++              Pigeon Advertising and Communications (Pty) Ltd
++            </p>
++            <p className="mt-1 text-sm text-black/60">Operator of the Dot54 digital newsstand — dot54.africa</p>
++          </div>
++
++          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/10">
++            <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Email</p>
++            <a
++              href="mailto:operations@pigeoncomms.co.za"
++              className="mt-1 inline-flex items-center gap-2 break-all text-base font-semibold text-primary hover:underline"
++            >
++              operations@pigeoncomms.co.za
++            </a>
++            <p className="mt-1 text-sm text-black/60">For support, takedowns, corrections and general enquiries.</p>
++          </div>
++
++          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/10">
++            <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Phone</p>
++            <a
++              href="tel:+27828476087"
++              className="mt-1 inline-flex items-center gap-2 text-base font-semibold text-primary hover:underline"
++            >
++              +27 82 847 6087
++            </a>
++            <p className="mt-1 text-sm text-black/60">Voice and WhatsApp during business hours.</p>
++          </div>
++
++          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/10">
++            <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Website</p>
++            <a
++              href="https://dot54.africa"
++              target="_blank"
++              rel="noopener noreferrer"
++              className="mt-1 inline-flex items-center gap-2 break-all text-base font-semibold text-primary hover:underline"
++            >
++              https://dot54.africa
++            </a>
++            <p className="mt-1 text-sm text-black/60">Dot54 is published and maintained at this address.</p>
++          </div>
++
++          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/10">
++            <p className="text-xs font-semibold uppercase tracking-wide text-black/45">Content &amp; publishers</p>
++            <p className="mt-1 text-sm leading-6 text-black/70">
++              Every magazine and edition on Dot54 is published by a registered
++              publisher, and the publisher responsible for each edition is
++              shown on its page under &ldquo;Published by&rdquo;. If you believe
++              content on Dot54 infringes your rights or is inaccurate, email us
++              at{" "}
++              <a href="mailto:operations@pigeoncomms.co.za" className="font-semibold text-primary hover:underline">
++                operations@pigeoncomms.co.za
++              </a>{" "}
++              and we will investigate and, where necessary, remove the content
++              or suspend the responsible publisher.
++            </p>
++          </div>
++        </div>
++      </article>
++    </main>
++  );
++}
+diff --git a/src/app/legal/[slug]/page.tsx b/src/app/legal/[slug]/page.tsx
+index f00aaec..a6960ef 100644
+--- a/src/app/legal/[slug]/page.tsx
++++ b/src/app/legal/[slug]/page.tsx
+@@ -36,6 +36,7 @@ export default async function LegalPage({
+     <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10 sm:px-8">
+       <nav className="mb-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-primary">
+         <Link href="/">Dot54</Link>
++        <Link href="/contact">Contact us</Link>
+         <Link href="/legal/privacy">Privacy Policy</Link>
+         <Link href="/legal/terms">Terms and Conditions</Link>
+         <Link href="/legal/terms-of-use">Terms of Use</Link>
+diff --git a/src/components/app-shell.tsx b/src/components/app-shell.tsx
+index 0fbca4f..42e2720 100644
+--- a/src/components/app-shell.tsx
++++ b/src/components/app-shell.tsx
+@@ -359,6 +359,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
+         <Link href="/legal/privacy" className="hover:text-primary">Privacy Policy</Link>
+         <Link href="/legal/terms" className="hover:text-primary">Terms and Conditions</Link>
+         <Link href="/legal/terms-of-use" className="hover:text-primary">Terms of Use</Link>
++        <Link href="/contact" className="font-semibold hover:text-primary">Contact us</Link>
+         <Link href="/account/delete" className="hover:text-primary">Delete Account</Link>
+       </footer>
+ 

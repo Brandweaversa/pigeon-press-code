@@ -356,6 +356,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-x-5 gap-y-2 px-4 pb-24 text-xs text-black/55 md:justify-start md:pl-20 md:pb-6">
+        <Link href="/about" className="hover:text-primary">About</Link>
+        <Link href="/contact" className="hover:text-primary">Contact us</Link>
         <Link href="/legal/privacy" className="hover:text-primary">Privacy Policy</Link>
         <Link href="/legal/terms" className="hover:text-primary">Terms and Conditions</Link>
         <Link href="/legal/terms-of-use" className="hover:text-primary">Terms of Use</Link>
@@ -415,7 +417,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3 text-white">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{reader.title}</p>
-                <p className="truncate text-xs text-white/60">{reader.magazine}</p>
+                <p className="truncate text-xs text-white/60">
+                  Source: {reader.magazine}{reader.publisher ? ` — ${reader.publisher}` : ""}
+                </p>
               </div>
               <button
                 onClick={closeReader}

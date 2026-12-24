@@ -42,7 +42,7 @@ See `DEPLOY-GUIDE.md`. Summary:
 1. Create a MySQL database in cPanel and enable Remote MySQL.
 2. Set `PIGEON_DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL` and deploy to Vercel.
 3. Push the schema with `bunx prisma db push`, seed with `bun scripts/seed.ts`.
-4. CNAME `pac.pigeoncomms.co.za` → Vercel.
+4. CNAME `dot54.africa` / `www.dot54.africa` → Vercel.
 
 ## Demo accounts (only after `--demo` seed)
 

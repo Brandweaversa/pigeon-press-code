@@ -5,7 +5,7 @@ import { useSession, signOut } from "next-auth/react";
 import { useQuery } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BookOpenText, ShieldCheck, FileText, Shield, LogOut, LogIn, KeyRound, Trash2 } from "lucide-react";
+import { BookOpenText, ShieldCheck, FileText, Shield, LogOut, LogIn, KeyRound, Trash2, Info, Mail } from "lucide-react";
 import Link from "next/link";
 import { api, post } from "@/lib/api";
 import { withBusy } from "@/lib/busy";
@@ -105,6 +105,20 @@ export function ProfileView() {
             <span className="flex-1 font-medium text-black">Admin console</span>
           </button>
         )}
+        <Link
+          href="/about"
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
+        >
+          <Info className="h-5 w-5 text-black/60" />
+          <span className="flex-1 font-medium text-black">About Dot54</span>
+        </Link>
+        <Link
+          href="/contact"
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"
+        >
+          <Mail className="h-5 w-5 text-black/60" />
+          <span className="flex-1 font-medium text-black">Contact us</span>
+        </Link>
         <button
           onClick={() => push({ name: "page", params: { slug: "terms-of-use", title: termsOfUse?.title || "Terms of Use" } })}
           className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-black/5"

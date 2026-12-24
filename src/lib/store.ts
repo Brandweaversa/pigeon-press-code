@@ -24,13 +24,13 @@ export type NavState = { seq: number; view?: View; reader?: boolean };
 
 type AppState = {
   stack: View[];
-  reader: { url: string; title: string; magazine: string } | null;
+  reader: { url: string; title: string; magazine: string; publisher?: string } | null;
   current: View;
   seq: number;
   push: (v: View) => void;
   replace: (v: View) => void;
   back: () => void;
-  openReader: (r: { url: string; title: string; magazine: string }) => void;
+  openReader: (r: { url: string; title: string; magazine: string; publisher?: string }) => void;
   closeReader: () => void;
   handlePop: (state: NavState | null) => void;
 };

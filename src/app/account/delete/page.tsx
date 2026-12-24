@@ -11,7 +11,7 @@ export default function DeleteAccountPage() {
   const body = encodeURIComponent(
     "Please delete my Dot54 account and associated personal data.\n\nAccount email:\nReason (optional):\n"
   );
-  const mailto = `mailto:admin@pigeoncomms.co.za?subject=${subject}&body=${body}`;
+  const mailto = `mailto:operations@pigeoncomms.co.za?subject=${subject}&body=${body}`;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-2xl px-5 py-10 sm:px-8">

@@ -36,6 +36,8 @@ export default async function LegalPage({
     <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10 sm:px-8">
       <nav className="mb-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-primary">
         <Link href="/">Dot54</Link>
+        <Link href="/about">About</Link>
+        <Link href="/contact">Contact us</Link>
         <Link href="/legal/privacy">Privacy Policy</Link>
         <Link href="/legal/terms">Terms and Conditions</Link>
         <Link href="/legal/terms-of-use">Terms of Use</Link>
